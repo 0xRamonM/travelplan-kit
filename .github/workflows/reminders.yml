@@ -1,0 +1,21 @@
+name: Reminders
+# Hourly nudge so reminders go out around 9:00 on each person's phone.
+# The app decides who is due what; this only knocks on the door.
+# Needs the APP_URL variable and CRON_SECRET secret (scripts/setup.mjs sets both);
+# without them the job is skipped instead of failing every hour.
+on:
+  schedule:
+    - cron: "7 * * * *"
+  workflow_dispatch:
+jobs:
+  tick:
+    if: vars.APP_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Run the reminder tick
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          curl -fsS --max-time 300 -X POST -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/tick"

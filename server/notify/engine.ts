@@ -1,0 +1,276 @@
+// The hourly tick: keeps entry checklists current, back-fills deadlines from
+// older emails, and sends each person the reminders due for their local day
+// once it's past 9:00 on their phone.
+import { eq, gt, inArray } from "drizzle-orm";
+import { db, schema } from "../db.js";
+import { getTrip, listItems } from "../data.js";
+import { DEADLINE_META, type Checklist, type Deadline, type Item, type NotifyCategory, type Trip } from "../../shared/items.js";
+import { addDays, nightsBetween, timePart } from "../../shared/time.js";
+import { countryForTz } from "../../shared/weeks.js";
+import { entryNote, stepsFor } from "./entry.js";
+import { createNotification, listChecklists, listDeadlines, type NewNotification } from "./store.js";
+import { pushToUser } from "./push.js";
+import { backfillEmailDeadlines } from "../inbound/inbox.js";
+
+const SEND_FROM_HOUR = 9;
+const SEND_UNTIL_HOUR = 21;
+const CHECKLIST_HORIZON_DAYS = 45;
+const NOTE_HORIZON_DAYS = 30;
+const FALLBACK_TZ = process.env.DEFAULT_TZ || "UTC";
+
+type Reminder = NewNotification & { category: NotifyCategory };
+
+export function localParts(now: Date, tz: string) {
+  try {
+    const f = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" });
+    const p = Object.fromEntries(f.formatToParts(now).map((x) => [x.type, x.value]));
+    return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) };
+  } catch {
+    return localParts(now, FALLBACK_TZ);
+  }
+}
+
+/** The tightest reminder stage we're in: offsets [3,1,0] and 2 days left → 3. Null if not yet or past. */
+export function stageFor(daysUntil: number, offsets: number[]): number | null {
+  if (daysUntil < 0) return null;
+  const fits = offsets.filter((o) => daysUntil <= o);
+  return fits.length ? Math.min(...fits) : null;
+}
+
+const short = (s: string, n = 48) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+const dayLabel = (date: string) => {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+};
+const when = (days: number, date: string) => (days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days (${dayLabel(date)})`);
+const tzCity = (tz: string | null | undefined) => (tz ? tz.split("/").pop()!.replace(/_/g, " ") : "");
+
+// ---- Arrivals and checklists ----
+
+type Arrival = { code: string; date: string; itemId: string };
+
+/** Flights (or ferries) that land in a different country than they left, skipping home. */
+export function arrivals(items: Item[], home: string | null): Arrival[] {
+  const out: Arrival[] = [];
+  for (const it of items) {
+    if ((it.type !== "flight" && it.type !== "transport") || it.status === "cancelled" || !it.startLocal) continue;
+    const to = countryForTz(it.endTz ?? it.startTz);
+    const from = countryForTz(it.startTz);
+    if (!to || to.code === home || to.code === from?.code) continue;
+    out.push({ code: to.code, date: (it.endLocal ?? it.startLocal).slice(0, 10), itemId: it.id });
+  }
+  return out;
+}
+
+async function syncChecklists(trip: Trip, travellers: number, items: Item[], today: string) {
+  const wanted = arrivals(items, trip.passport).filter((a) => a.date >= today && nightsBetween(today, a.date) <= CHECKLIST_HORIZON_DAYS);
+  const keys = new Set(wanted.map((a) => `entry:${a.code}:${a.date}`));
+  for (const a of wanted) {
+    const { name, steps } = stepsFor(a.code, a.date, trip.passport);
+    await db
+      .insert(schema.checklists)
+      .values({ key: `entry:${a.code}:${a.date}`, country: name, arrivalLocal: a.date, itemId: a.itemId, steps })
+      .onConflictDoNothing({ target: schema.checklists.key });
+  }
+  // A flight that moved or was deleted leaves an upcoming checklist behind; drop it.
+  const upcoming = await db.select().from(schema.checklists).where(gt(schema.checklists.arrivalLocal, addDays(today, -1)));
+  const stale = upcoming.filter((c) => !keys.has(c.key)).map((c) => c.id);
+  if (stale.length) await db.delete(schema.checklists).where(inArray(schema.checklists.id, stale));
+
+  // One web check per tick keeps the run short.
+  const needsNote = upcoming.find((c) => keys.has(c.key) && !c.summary && nightsBetween(today, c.arrivalLocal) <= NOTE_HORIZON_DAYS);
+  if (needsNote) {
+    const summary = await entryNote({ country: needsNote.country, arrivalDate: needsNote.arrivalLocal, steps: needsNote.steps, passport: trip.passport, travellers }).catch((err) => {
+      console.error("entry note failed", err);
+      return null;
+    });
+    if (summary) await db.update(schema.checklists).set({ summary, summaryAt: new Date() }).where(eq(schema.checklists.id, needsNote.id));
+  }
+}
+
+// ---- Reminders ----
+
+function deadlineReminders(deadlines: Deadline[], items: Map<string, Item>, users: Map<string, string>, today: string): Reminder[] {
+  const out: Reminder[] = [];
+  for (const d of deadlines) {
+    const item = items.get(d.itemId);
+    if (d.status !== "open" || !item || item.status === "cancelled") continue;
+    const date = d.dueLocal.slice(0, 10);
+    const days = nightsBetween(today, date);
+    const stage = stageFor(days, [3, 1, 0]);
+    if (stage == null) continue;
+    const time = timePart(d.dueLocal);
+    const what =
+      d.kind === "free_cancellation"
+        ? "Free cancellation ends"
+        : d.kind === "auto_charge"
+          ? "Card gets charged"
+          : d.kind === "other"
+            ? (d.label ?? "Deadline")
+            : DEADLINE_META[d.kind].label;
+    const owner = item.bookedBy && users.get(item.bookedBy);
+    const where = owner && item.bookingPlatform ? ` · ${owner}'s ${item.bookingPlatform}` : "";
+    out.push({
+      category: "deadlines",
+      key: `deadline:${d.id}:${stage}`,
+      kind: "deadlines",
+      title: short(item.title),
+      body: `${d.label && d.kind !== "free_cancellation" ? `${d.label}:` : what} ${when(days, date)}${time && days <= 1 ? ` at ${time}` : ""}.${where}`,
+      url: "/#inbox",
+      itemId: item.id,
+    });
+  }
+  return out;
+}
+
+function checkinReminders(items: Item[], today: string): Reminder[] {
+  const out: Reminder[] = [];
+  for (const it of items) {
+    if (it.type !== "flight" || it.status === "cancelled" || !it.startLocal) continue;
+    if (nightsBetween(today, it.startLocal.slice(0, 10)) !== 1) continue;
+    const time = timePart(it.startLocal);
+    out.push({
+      category: "checkin",
+      key: `checkin:${it.id}:${it.startLocal}`,
+      kind: "checkin",
+      title: `Check in: ${short(it.title, 40)}`,
+      body: `Departs tomorrow${time ? ` at ${time}` : ""}. Online check-in should be open.`,
+      url: "/#calendar",
+      itemId: it.id,
+    });
+  }
+  return out;
+}
+
+/** Where we'll be on a night: the zone of the last thing that happened before it. */
+function placeOn(items: Item[], night: string) {
+  let best: { at: string; tz: string | null } | null = null;
+  for (const it of items) {
+    if (!it.startLocal || it.status === "cancelled") continue;
+    for (const [at, tz] of [[it.startLocal, it.startTz], [it.endLocal, it.endTz ?? it.startTz]] as const) {
+      if (at && at.slice(0, 10) <= night && (!best || at > best.at)) best = { at, tz };
+    }
+  }
+  return tzCity(best?.tz) || "";
+}
+
+export function uncoveredNights(items: Item[], from: string, to: string): string[] {
+  const nights: string[] = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    const covered = items.some((it) => {
+      if (!it.startLocal || it.status === "cancelled") return false;
+      const s = it.startLocal.slice(0, 10);
+      const e = (it.endLocal ?? it.startLocal).slice(0, 10);
+      const sleepsThere = it.type === "hotel" || (it.type === "car" && /camper|motorhome|rv\b/i.test(`${it.title} ${JSON.stringify(it.details)}`));
+      if (sleepsThere) return s <= d && d < e;
+      // An overnight flight, train or ferry covers the night it departs.
+      if (it.type === "flight" || it.type === "transport") return s <= d && e > d;
+      return false;
+    });
+    if (!covered) nights.push(d);
+  }
+  return nights;
+}
+
+function gapReminders(items: Item[], tripStart: string, tripEnd: string | null, today: string): Reminder[] {
+  // Nights only count once the travelling has started (the first dated booking).
+  const firstBooked = items
+    .filter((i) => i.startLocal && i.status !== "cancelled")
+    .map((i) => i.startLocal!.slice(0, 10))
+    .sort()[0];
+  if (!firstBooked) return [];
+  const from = [today, tripStart, firstBooked].sort().at(-1)!;
+  let to = addDays(today, 7);
+  if (tripEnd && tripEnd < to) to = addDays(tripEnd, -1);
+  if (from > to || nightsBetween(today, from) > 7) return [];
+  const gaps = uncoveredNights(items, from, to);
+  // Consecutive nights become one reminder.
+  const groups: string[][] = [];
+  for (const n of gaps) {
+    const last = groups[groups.length - 1];
+    if (last && addDays(last[last.length - 1], 1) === n) last.push(n);
+    else groups.push([n]);
+  }
+  return groups.flatMap((g) => {
+    const first = g[0];
+    const stage = stageFor(nightsBetween(today, first), [7, 1]);
+    if (stage == null) return [];
+    const place = placeOn(items, first);
+    const range = g.length === 1 ? dayLabel(first) : `${dayLabel(first)}–${dayLabel(addDays(g[g.length - 1], 1))}`;
+    return [
+      {
+        category: "gaps" as const,
+        key: `gap:${first}:${stage}`,
+        kind: "gaps" as const,
+        title: "No place to stay yet",
+        body: `${place ? `${place}, ` : ""}${range} (${g.length} night${g.length === 1 ? "" : "s"}).`,
+        url: "/#calendar",
+      },
+    ];
+  });
+}
+
+function entryReminders(checklists: Checklist[], userId: string, today: string): Reminder[] {
+  const out: Reminder[] = [];
+  for (const c of checklists) {
+    const days = nightsBetween(today, c.arrivalLocal);
+    if (days < 0) continue;
+    for (const s of c.steps) {
+      if ((c.done[s.id] ?? []).includes(userId)) continue;
+      const opensIn = s.opensOn ? nightsBetween(s.opensOn, c.arrivalLocal) : null;
+      const offsets = s.kind === "visa" ? [30, 7] : [...new Set([opensIn ?? 1, 1])];
+      const stage = stageFor(days, offsets);
+      if (stage == null) continue;
+      const lead =
+        s.kind === "arrival" && opensIn != null && stage === opensIn && days > 1 ? "is open now" : `before you land ${when(days, c.arrivalLocal)}`;
+      out.push({
+        category: "entry",
+        key: `entry:${c.id}:${s.id}:${stage}`,
+        kind: "entry",
+        title: `${c.country}: ${s.label}`,
+        body: s.kind === "visa" ? `Do this ${lead}.` : `Fill it in: ${lead}.`,
+        url: "/#inbox",
+        itemId: c.itemId,
+      });
+    }
+  }
+  return out;
+}
+
+// ---- The tick ----
+
+export async function tick(now = new Date()) {
+  const log: string[] = [];
+  const backfilled = await backfillEmailDeadlines(2).catch((err) => {
+    console.error("deadline back-fill failed", err);
+    return 0;
+  });
+  if (backfilled) log.push(`back-filled deadlines for ${backfilled} email(s)`);
+
+  const [trip, items, deadlines, users] = await Promise.all([getTrip(), listItems(), listDeadlines(), db.select().from(schema.users)]);
+  await syncChecklists(trip, users.length, items, localParts(now, users[0]?.tz || FALLBACK_TZ).date);
+  const checklists = await listChecklists();
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const names = new Map(users.map((u) => [u.id, u.name]));
+
+  for (const u of users) {
+    const local = localParts(now, u.tz || FALLBACK_TZ);
+    if (local.hour < SEND_FROM_HOUR || local.hour >= SEND_UNTIL_HOUR) continue;
+    const reminders = [
+      ...deadlineReminders(deadlines, byId, names, local.date),
+      ...checkinReminders(items, local.date),
+      ...gapReminders(items, trip.startDate, trip.endDate, local.date),
+      ...entryReminders(checklists, u.id, local.date),
+    ].filter((r) => u.notifyPrefs?.[r.category] !== false);
+
+    for (const r of reminders) {
+      const row = await createNotification(u.id, r);
+      if (!row) continue;
+      const sent = await pushToUser(u.id, { title: r.title, body: r.body, url: r.url, tag: r.key }, row.id);
+      log.push(`${u.name}: ${r.key}${sent ? "" : " (no device)"}`);
+    }
+  }
+  return log;
+}
+
+export const _test = { deadlineReminders, checkinReminders, gapReminders, entryReminders };

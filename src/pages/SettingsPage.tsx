@@ -1,0 +1,164 @@
+import { useEffect, useState } from "react";
+import { Bell, BellOff, ChevronDown, Smartphone } from "lucide-react";
+import { NOTIFY_CATEGORIES } from "../../shared/items.js";
+import { api, useBootstrap, useSaveMe } from "../lib/api.js";
+import { disablePush, enablePush, pushState, type PushState } from "../lib/push.js";
+import { TripSettings } from "../components/TripSettings.js";
+import { OFFLINE_HINT, useOnline } from "../lib/network.js";
+
+import { Button, cx } from "../components/ui.js";
+
+function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+  const online = useOnline();
+  return (
+    <button
+      disabled={!online}
+      title={online ? undefined : OFFLINE_HINT}
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      onClick={() => onChange(!on)}
+      className={cx("relative h-7 w-12 shrink-0 rounded-full transition disabled:opacity-50", on ? "bg-coral" : "bg-line")}
+    >
+      <span className={cx("absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all", on ? "left-[22px]" : "left-0.5")} />
+    </button>
+  );
+}
+
+function DevicePush() {
+  const { data: boot } = useBootstrap();
+  const [state, setState] = useState<PushState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    pushState().then(setState);
+  }, []);
+
+  const run = async (fn: () => Promise<PushState | void>) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const s = await fn();
+      if (s) setState(s);
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "Something went wrong");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const test = () =>
+    run(async () => {
+      await api("/push/test", { method: "POST" });
+      setMsg("Sent. It should arrive in a few seconds.");
+    });
+
+  return (
+    <div className="flex flex-col gap-3 rounded-3xl border border-line bg-white/70 p-4">
+      <div className="flex items-start gap-3">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-coral-soft text-coral">
+          {state === "on" ? <Bell size={20} /> : state === "needs-home-screen" ? <Smartphone size={20} /> : <BellOff size={20} />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="font-display font-semibold">This device</div>
+          <p className="text-sm text-ink-soft">
+            {state === null && "Checking…"}
+            {state === "on" && "Notifications are on. Reminders arrive around 9:00 your local time."}
+            {state === "off" && "Notifications are off on this device."}
+            {state === "denied" &&
+              "Notifications are blocked for this app. Turn them on in your phone's Settings → Notifications → Travel Plan, then come back."}
+            {state === "unsupported" && "This browser can't receive notifications. Use the home-screen app on your iPhone, or Chrome/Safari on a computer."}
+            {state === "needs-home-screen" &&
+              "On iPhone, notifications only work from the home-screen app: tap Share → Add to Home Screen, open Travel Plan from there, and turn them on."}
+          </p>
+        </div>
+      </div>
+      {boot?.pushKey ? (
+        <div className="flex flex-wrap gap-2">
+          {state === "off" && (
+            <Button needsNet size="sm" disabled={busy} onClick={() => run(() => enablePush(boot.pushKey!))}>
+              <Bell size={16} /> Turn on notifications
+            </Button>
+          )}
+          {state === "on" && (
+            <>
+              <Button needsNet size="sm" variant="soft" disabled={busy} onClick={test}>
+                Send a test
+              </Button>
+              <Button needsNet size="sm" variant="ghost" disabled={busy} onClick={() => run(disablePush)}>
+                Turn off on this device
+              </Button>
+            </>
+          )}
+        </div>
+      ) : (
+        <p className="text-xs text-ink-faint">Push isn't set up on the server yet.</p>
+      )}
+      {msg && <p className="text-sm font-semibold text-ink-soft">{msg}</p>}
+    </div>
+  );
+}
+
+export function SettingsPage({ onLogout }: { onLogout: () => void }) {
+  const { data: boot } = useBootstrap();
+  const saveMe = useSaveMe();
+  const [tripOpen, setTripOpen] = useState(false);
+  const [prefs, setPrefs] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    if (boot) setPrefs(boot.me.notifyPrefs ?? {});
+  }, [boot]);
+  if (!boot) return null;
+
+  const setPref = (id: string, on: boolean) => {
+    setPrefs((p) => ({ ...p, [id]: on }));
+    saveMe.mutate({ notifyPrefs: { [id]: on } });
+  };
+
+  return (
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
+      <div>
+        <h2 className="squiggle inline-block font-display text-2xl font-semibold">Notifications</h2>
+        <p className="mt-1 text-sm text-ink-soft">
+          Reminders arrive around 9:00 wherever your phone is. You each get them on every device you turn them on.
+        </p>
+      </div>
+
+      <DevicePush />
+
+      <section className="flex flex-col gap-1 rounded-3xl border border-line bg-paper p-2 shadow-soft">
+        <div className="px-3 pt-2 pb-1 text-xs font-bold uppercase tracking-wide text-ink-soft">Remind me about</div>
+        {NOTIFY_CATEGORIES.map((c) => (
+          <div key={c.id} className="flex items-center gap-3 rounded-2xl px-3 py-3">
+            <div className="min-w-0 flex-1">
+              <div className="font-semibold">{c.label}</div>
+              <div className="text-sm text-ink-soft">{c.hint}</div>
+            </div>
+            <Toggle on={prefs[c.id] !== false} onChange={(v) => setPref(c.id, v)} label={c.label} />
+          </div>
+        ))}
+      </section>
+
+      <section className="rounded-3xl border border-line bg-paper shadow-soft">
+        <button onClick={() => setTripOpen((o) => !o)} className="flex w-full items-center justify-between px-5 py-4 text-left">
+          <span>
+            <span className="block font-display font-semibold">Trip details</span>
+            <span className="text-sm text-ink-soft">Name, dates, places, passport and currency</span>
+          </span>
+          <ChevronDown size={20} className={cx("text-ink-soft transition", tripOpen && "rotate-180")} />
+        </button>
+        {tripOpen && (
+          <div className="px-5 pb-5">
+            <TripSettings trip={boot.trip} onDone={() => setTripOpen(false)} onLogout={onLogout} />
+          </div>
+        )}
+      </section>
+
+      {!tripOpen && (
+        <Button variant="ghost" className="self-center" onClick={onLogout}>
+          Sign out
+        </Button>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,213 @@
+import { z } from "zod";
+import type Anthropic from "@anthropic-ai/sdk";
+import {
+  createExpense,
+  createItem,
+  deleteItem,
+  expenseInputSchema,
+  getItem,
+  getTrip,
+  itemInputSchema,
+  itemPatchSchema,
+  listExpenses,
+  listItems,
+  listUsers,
+  updateItem,
+} from "../data.js";
+import { getRates } from "../rates.js";
+import { addDeadline, deadlineInputSchema, listDeadlines, setDeadlineStatus } from "../notify/store.js";
+import { spendLines, summarize } from "../../shared/budget.js";
+import { ITEM_STATUSES, ITEM_TYPES, type Item } from "../../shared/items.js";
+
+type ToolCtx = { userId: string };
+
+type ToolDef<S extends z.ZodTypeAny> = {
+  name: string;
+  description: string;
+  schema: S;
+  /** true when the tool changes data, so the UI knows to refresh */
+  mutates: boolean;
+  label: (input: z.infer<S>) => string;
+  run: (input: z.infer<S>, ctx: ToolCtx) => Promise<unknown>;
+};
+
+const def = <S extends z.ZodTypeAny>(d: ToolDef<S>) => d;
+
+// Compact form for listings so a whole six-month itinerary stays small.
+function brief(it: Item) {
+  return {
+    id: it.id,
+    type: it.type,
+    status: it.status,
+    title: it.title,
+    start: it.startLocal ? `${it.startLocal}${it.startTz ? ` ${it.startTz}` : ""}` : null,
+    end: it.endLocal ? `${it.endLocal}${it.endTz ? ` ${it.endTz}` : ""}` : null,
+    location: it.locationName ?? undefined,
+    confirmation: it.confirmationCode ?? undefined,
+    cost: it.costAmount ? `${it.costAmount} ${it.costCurrency ?? ""}`.trim() : undefined,
+  };
+}
+
+const searchSchema = z.object({
+  query: z.string().optional().describe("Free text matched against title, location, notes, confirmation code and details"),
+  type: z.enum(ITEM_TYPES).optional(),
+  status: z.enum(ITEM_STATUSES).optional(),
+  from: z.string().optional().describe("YYYY-MM-DD; items overlapping this date or later"),
+  to: z.string().optional().describe("YYYY-MM-DD; items starting on or before this date"),
+  unscheduled: z.boolean().optional().describe("Only items without a date (the ideas list)"),
+});
+
+export const TOOLS = [
+  def({
+    name: "search_items",
+    description:
+      "Search the trip itinerary (flights, stays, car rentals, activities, food, transport, notes). Call with no filters to get every item in compact form. Use get_item for full details.",
+    schema: searchSchema,
+    mutates: false,
+    label: (i) => (i.query ? `Searching for “${i.query}”` : "Looking through the itinerary"),
+    run: async (input) => {
+      const items = await listItems(input);
+      return { count: items.length, items: items.map(brief) };
+    },
+  }),
+  def({
+    name: "get_item",
+    description: "Get every field of one itinerary item, including notes and type-specific details.",
+    schema: z.object({ id: z.string().uuid() }),
+    mutates: false,
+    label: () => "Opening an item",
+    run: async ({ id }) => (await getItem(id)) ?? { error: "not found" },
+  }),
+  def({
+    name: "create_item",
+    description:
+      "Add an item to the itinerary. Times are local wall-clock 'YYYY-MM-DDTHH:mm' with an IANA zone per end (a flight's start uses the departure zone and its end the arrival zone). Stays and notes are all-day: use 'YYYY-MM-DD' with allDay true, check-out date as endLocal. Omit dates to save it as an idea. Put type-specific facts (flight number, airline, seats, check-in time...) in details.",
+    schema: itemInputSchema,
+    mutates: true,
+    label: (i) => `Adding “${i.title}”`,
+    run: async (input, ctx) => brief(await createItem(input, ctx.userId)),
+  }),
+  def({
+    name: "update_item",
+    description: "Change fields of an existing item. Only send the fields that change; send null to clear one.",
+    schema: z.object({ id: z.string().uuid(), changes: itemPatchSchema }),
+    mutates: true,
+    label: () => "Updating an item",
+    run: async ({ id, changes }, ctx) => {
+      const updated = await updateItem(id, changes, ctx.userId);
+      return updated ? brief(updated) : { error: "not found" };
+    },
+  }),
+  def({
+    name: "delete_item",
+    description: "Permanently delete an item. Only call this after the user has clearly confirmed which item to delete.",
+    schema: z.object({ id: z.string().uuid() }),
+    mutates: true,
+    label: () => "Deleting an item",
+    run: async ({ id }) => ({ deleted: await deleteItem(id) }),
+  }),
+  def({
+    name: "list_deadlines",
+    description: "All deadlines (free-cancellation cutoffs, payments, deposits, automatic card charges) with their item, date and open/done status.",
+    schema: z.object({}),
+    mutates: false,
+    label: () => "Checking deadlines",
+    run: async () => {
+      const [deadlines, items] = await Promise.all([listDeadlines(), listItems()]);
+      const titles = new Map(items.map((i) => [i.id, i.title]));
+      return deadlines.map((d) => ({ id: d.id, item: titles.get(d.itemId), itemId: d.itemId, kind: d.kind, due: d.dueLocal, label: d.label, status: d.status }));
+    },
+  }),
+  def({
+    name: "add_deadline",
+    description: "Add a dated action to a booking: free_cancellation (last free-cancel moment), payment_due, deposit_due, auto_charge (card charged automatically) or other (give a short label). Reminders go out 3 days, 1 day and the morning of.",
+    schema: deadlineInputSchema,
+    mutates: true,
+    label: () => "Adding a deadline",
+    run: async (input) => addDeadline(input, "pip"),
+  }),
+  def({
+    name: "set_deadline_status",
+    description: "Mark a deadline done (paid, decided to keep the booking...) or open again. Done stops its reminders.",
+    schema: z.object({ id: z.string().uuid(), status: z.enum(["open", "done"]) }),
+    mutates: true,
+    label: (i) => (i.status === "done" ? "Marking a deadline done" : "Reopening a deadline"),
+    run: async ({ id, status }, ctx) => (await setDeadlineStatus(id, status, ctx.userId)) ?? { error: "not found" },
+  }),
+  def({
+    name: "spending_summary",
+    description:
+      "Trip spending so far: totals in the home currency by category and by who paid, plus every line. Includes item costs and standalone expenses.",
+    schema: z.object({}),
+    mutates: false,
+    label: () => "Adding up the spending",
+    run: async () => {
+      const [trip, items, expenses, users] = await Promise.all([getTrip(), listItems(), listExpenses(), listUsers()]);
+      const rates = await getRates(trip.homeCurrency);
+      const lines = spendLines(items, expenses, trip.homeCurrency, rates);
+      const s = summarize(lines);
+      const names = Object.fromEntries(users.map((u) => [u.id, u.name]));
+      return {
+        homeCurrency: trip.homeCurrency,
+        total: Math.round(s.total),
+        byCategory: Object.fromEntries(Object.entries(s.byCategory).map(([k, v]) => [k, Math.round(v)])),
+        byPayer: Object.fromEntries(Object.entries(s.byPayer).map(([k, v]) => [names[k] ?? k, Math.round(v)])),
+        linesWithoutRate: s.unconverted,
+        lines: lines.map((l) => ({
+          date: l.date,
+          description: l.description,
+          category: l.category,
+          amount: `${l.amount} ${l.currency}`,
+          paidBy: l.paidBy ? names[l.paidBy] : null,
+        })),
+      };
+    },
+  }),
+  def({
+    name: "add_expense",
+    description:
+      "Log spending that is not an itinerary item (meals, SIM cards, souvenirs, tips). For a booking that is on the calendar, set costAmount on the item instead.",
+    schema: expenseInputSchema,
+    mutates: true,
+    label: (i) => `Logging ${i.amount} ${i.currency}`,
+    run: async (input, ctx) => createExpense(input, ctx.userId),
+  }),
+];
+
+const byName = new Map(TOOLS.map((t) => [t.name, t]));
+
+export function toolDefinitions(): Anthropic.Beta.BetaToolUnion[] {
+  const custom = TOOLS.map((t) => {
+    const { $schema: _ignored, ...schema } = z.toJSONSchema(t.schema, { io: "input" }) as Record<string, unknown>;
+    return {
+      name: t.name,
+      description: t.description,
+      input_schema: schema as Anthropic.Beta.BetaTool.InputSchema,
+      eager_input_streaming: true,
+    } satisfies Anthropic.Beta.BetaTool;
+  });
+  return [...custom, { type: "web_search_20260209", name: "web_search", max_uses: 5 }];
+}
+
+export function toolLabel(name: string, input: unknown): string {
+  const t = byName.get(name);
+  if (!t) return name;
+  const parsed = t.schema.safeParse(input);
+  return parsed.success ? t.label(parsed.data as never) : t.name;
+}
+
+export async function runTool(name: string, input: unknown, ctx: ToolCtx) {
+  const t = byName.get(name);
+  if (!t) return { ok: false, mutates: false, result: { error: `unknown tool ${name}` } };
+  // With eager input streaming the API does not validate inputs, so we do.
+  const parsed = t.schema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, mutates: false, result: { error: "invalid input", issues: z.treeifyError(parsed.error) } };
+  }
+  try {
+    return { ok: true, mutates: t.mutates, result: await t.run(parsed.data as never, ctx) };
+  } catch (err) {
+    console.error(`tool ${name} failed`, err);
+    return { ok: false, mutates: false, result: { error: err instanceof Error ? err.message : "tool failed" } };
+  }
+}

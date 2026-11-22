@@ -1,0 +1,4 @@
+# Paths that stay in the private instance and are never copied to the public repo
+# (used by .github/workflows/publish.yml). Secrets and data are never in git anyway.
+.leak-denylist
+.github/workflows/publish.yml

@@ -1,0 +1,239 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fredoka", ui-rounded, system-ui, sans-serif;
+  --font-sans: "Nunito", ui-rounded, system-ui, sans-serif;
+
+  --color-cream: #fff8ee;
+  --color-paper: #fffdf9;
+  --color-ink: #3b3340;
+  --color-ink-soft: #7a6f7d;
+  --color-ink-faint: #b3a8a9;
+  --color-line: #efe3d3;
+  --color-coral: #ff8f7a;
+  --color-coral-soft: #ffe3d3;
+  --color-sun: #ffd36e;
+
+  /* one pastel pair per item type: background / ink */
+  --color-flight: #cfe9f7;
+  --color-flight-ink: #2a5f7d;
+  --color-hotel: #e3d8f6;
+  --color-hotel-ink: #5a4592;
+  --color-car: #ffdcc6;
+  --color-car-ink: #8f4e22;
+  --color-activity: #cdeedb;
+  --color-activity-ink: #276b4d;
+  --color-food: #fff0b8;
+  --color-food-ink: #7d6312;
+  --color-transport: #ffd6e0;
+  --color-transport-ink: #8e3552;
+  --color-note: #ece6dc;
+  --color-note-ink: #5c544a;
+
+  --shadow-soft: 0 1px 0 rgba(59, 51, 64, 0.04), 0 6px 18px -8px rgba(59, 51, 64, 0.18);
+  --shadow-pop: 0 2px 0 rgba(59, 51, 64, 0.06), 0 18px 40px -12px rgba(59, 51, 64, 0.28);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+/* Height of the phone tab bar; panels and sheets stop above it */
+:root {
+  --tabbar-h: calc(61px + env(safe-area-inset-bottom));
+}
+@media (min-width: 640px) {
+  :root {
+    --tabbar-h: 0px;
+  }
+}
+
+/* iOS zooms into any field under 16px and the layout jumps; keep phone inputs at 16px */
+@media (max-width: 639px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+body {
+  background-color: var(--color-cream);
+  /* faint dotted notebook paper */
+  background-image: radial-gradient(rgba(59, 51, 64, 0.07) 1px, transparent 1px);
+  background-size: 22px 22px;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: var(--font-display);
+}
+
+button {
+  cursor: pointer;
+}
+
+/* hand-drawn squiggle under headings */
+.squiggle {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='8' viewBox='0 0 40 8'%3E%3Cpath d='M0 4 Q5 0 10 4 T20 4 T30 4 T40 4' fill='none' stroke='%23FF8F7A' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat: repeat-x;
+  background-position: 0 100%;
+  background-size: 20px 6px;
+  padding-bottom: 8px;
+}
+
+.ticket-edge {
+  border-style: dashed;
+}
+
+/* ---------- FullCalendar, made soft ---------- */
+.fc {
+  --fc-border-color: var(--color-line);
+  --fc-page-bg-color: transparent;
+  --fc-neutral-bg-color: #fbf3e6;
+  --fc-today-bg-color: #fff1c9;
+  --fc-event-border-color: transparent;
+  --fc-list-event-hover-bg-color: #fbf3e6;
+  font-family: var(--font-sans);
+}
+.fc .fc-scrollgrid {
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--color-paper);
+}
+.fc .fc-col-header-cell-cushion {
+  font-family: var(--font-display);
+  font-weight: 500;
+  color: var(--color-ink-soft);
+  text-transform: lowercase;
+  padding: 8px 4px;
+}
+.fc .fc-daygrid-day-number {
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  color: var(--color-ink-soft);
+  padding: 6px 8px;
+}
+.fc .fc-day-today .fc-daygrid-day-number {
+  background: var(--color-sun);
+  color: var(--color-ink);
+  border-radius: 999px;
+  margin: 4px;
+  padding: 2px 8px;
+}
+.fc .fc-day-other .fc-daygrid-day-top {
+  opacity: 0.45;
+}
+.fc .trip-day {
+  background: rgba(255, 227, 211, 0.18);
+}
+.fc .fc-daygrid-event {
+  border-radius: 10px;
+  margin: 1px 4px 2px;
+}
+.fc .fc-h-event,
+.fc .fc-v-event {
+  border: none;
+  background: transparent;
+}
+.fc .fc-event {
+  cursor: pointer;
+}
+.fc .fc-daygrid-more-link {
+  font-weight: 700;
+  color: var(--color-coral);
+  font-size: 0.75rem;
+  margin-left: 6px;
+}
+.fc .fc-timegrid-slot-label-cushion,
+.fc .fc-timegrid-axis-cushion {
+  font-size: 0.75rem;
+  color: var(--color-ink-soft);
+}
+.fc .fc-list {
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--color-paper);
+}
+.fc .fc-list-day-cushion {
+  background: #fbf3e6;
+  font-family: var(--font-display);
+}
+.fc .fc-list-event td {
+  border-color: var(--color-line);
+}
+.fc .fc-list-event-dot {
+  display: none;
+}
+.fc .fc-popover {
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: var(--shadow-pop);
+  border: 1px solid var(--color-line);
+}
+.fc .fc-highlight {
+  background: rgba(255, 143, 122, 0.15);
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.pop-in {
+  animation: pop-in 140ms ease-out;
+}
+
+@keyframes slide-up {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+.slide-up {
+  animation: slide-up 200ms ease-out;
+}
+
+@keyframes bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-4deg);
+  }
+  50% {
+    transform: translateY(-3px) rotate(4deg);
+  }
+}
+.bob {
+  animation: bob 3s ease-in-out infinite;
+}
+
+.pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom), 0px);
+}
+
+/* Roomy month cells so a busy day shows everything */
+@media (min-width: 640px) {
+  .fc .fc-dayGridMonth-view .fc-daygrid-day-frame {
+    min-height: 150px;
+  }
+}
+/* Week view: compact hours so a whole day (7:00–20:00) fits on one screen */
+.fc .fc-timegrid-slot {
+  height: 1.55rem;
+}
