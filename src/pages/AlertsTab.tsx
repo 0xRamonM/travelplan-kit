@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { countryName } from "../../shared/countries.js";
 import { Bell, Check, ChevronDown, ExternalLink } from "lucide-react";
 import { DEADLINE_META, type Deadline, type Item } from "../../shared/items.js";
 import { nightsBetween, timePart } from "../../shared/time.js";
@@ -45,7 +46,7 @@ function DeadlineRow({ d, item, onOpen }: { d: Deadline; item: Item | undefined;
       <button onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 text-left">
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-cream text-lg">{DEADLINE_META[d.kind].emoji}</span>
         <span className="min-w-0">
-          <span className={cx("block truncate font-semibold", done && "line-through")}>{deadlineLabel(d)}</span>
+          <span className={cx("line-clamp-2 break-words font-semibold", done && "line-through")}>{deadlineLabel(d)}</span>
           <span className="block truncate text-sm text-ink-soft">{item?.title ?? "Booking"}</span>
           <span className={cx("block text-xs font-bold", urgent ? "text-[#c2410c]" : "text-ink-soft")}>
             {fmtDate(d.dueLocal)}
@@ -127,7 +128,7 @@ export function AlertsTab() {
             Nothing due. Cancellation cutoffs and payment dates from forwarded bookings show up here.
           </p>
         ) : (
-          <ul className="grid gap-2 lg:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">
             {open.map((d) => (
               <DeadlineRow key={d.id} d={d} item={byId.get(d.itemId)} onOpen={() => setOpenItem(d.itemId)} />
             ))}
@@ -139,7 +140,7 @@ export function AlertsTab() {
               Done ({done.length}) <ChevronDown size={16} className={cx("transition", showDone && "rotate-180")} />
             </button>
             {showDone && (
-              <ul className="grid gap-2 lg:grid-cols-2">
+              <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">
                 {done.map((d) => (
                   <DeadlineRow key={d.id} d={d} item={byId.get(d.itemId)} onOpen={() => setOpenItem(d.itemId)} />
                 ))}
@@ -156,13 +157,13 @@ export function AlertsTab() {
             About 45 days before each flight into a new country, its visa and arrival-card steps appear here.
           </p>
         ) : (
-          <div className="grid gap-3 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             {upcomingChecklists.map((c) => {
               const days = nightsBetween(today, c.arrivalLocal);
               return (
                 <article key={c.id} className="flex flex-col gap-3 rounded-3xl border border-line bg-paper p-4 shadow-soft">
                   <header>
-                    <div className="font-display text-lg font-semibold">{c.country}</div>
+                    <div className="font-display text-lg font-semibold">{/^[A-Z]{2}$/.test(c.country) ? countryName(c.country) : c.country}</div>
                     <div className="text-sm font-semibold text-ink-soft">
                       Landing {fmtDate(c.arrivalLocal)} · {relDays(days)}
                     </div>

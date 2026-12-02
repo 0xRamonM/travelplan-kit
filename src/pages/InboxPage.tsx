@@ -264,7 +264,7 @@ export function InboxPage() {
               Forward a flight, hotel or tour confirmation from your own email address and it shows up here in a minute.
             </Empty>
           ) : (
-            <div className="grid gap-4 lg:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               {emails.map((e) => (
                 <EmailCard key={e.id} email={e} onEdit={(index) => setEditing({ email: e, index })} onOpenItem={setOpenItem} />
               ))}
