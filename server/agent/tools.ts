@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { memoryLabel, runMemory } from "./memory.js";
 import type Anthropic from "@anthropic-ai/sdk";
 import {
   createExpense,
@@ -186,10 +187,11 @@ export function toolDefinitions(): Anthropic.Beta.BetaToolUnion[] {
       eager_input_streaming: true,
     } satisfies Anthropic.Beta.BetaTool;
   });
-  return [...custom, { type: "web_search_20260209", name: "web_search", max_uses: 5 }];
+  return [...custom, { type: "web_search_20260209", name: "web_search", max_uses: 5 }, { type: "web_fetch_20260209", name: "web_fetch", max_uses: 5 }, { type: "memory_20250818", name: "memory" }];
 }
 
 export function toolLabel(name: string, input: unknown): string {
+  if (name === "memory") return memoryLabel(input);
   const t = byName.get(name);
   if (!t) return name;
   const parsed = t.schema.safeParse(input);
@@ -197,6 +199,10 @@ export function toolLabel(name: string, input: unknown): string {
 }
 
 export async function runTool(name: string, input: unknown, ctx: ToolCtx) {
+  if (name === "memory") {
+    const m = await runMemory(input, ctx.userId);
+    return { ok: m.ok, mutates: false, result: m.text };
+  }
   const t = byName.get(name);
   if (!t) return { ok: false, mutates: false, result: { error: `unknown tool ${name}` } };
   // With eager input streaming the API does not validate inputs, so we do.

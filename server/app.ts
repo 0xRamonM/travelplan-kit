@@ -49,6 +49,7 @@ import {
   updateTrip,
 } from "./data.js";
 import { getRates } from "./rates.js";
+import { deleteMemory, listMemories, MemoryError, saveMemory } from "./agent/memory.js";
 import {
   chatFileKind,
   chatFileSchema,
@@ -235,6 +236,31 @@ app.delete("/deadlines/:id", async (c) =>
 );
 
 app.get("/checklists", async (c) => c.json(await listChecklists()));
+
+// Pip's memory, viewable and editable by the travellers
+app.get("/memories", async (c) => c.json(await listMemories()));
+app.put("/memories", async (c) => {
+  const r = await parse(z.object({ path: z.string().min(1).max(300), content: z.string().max(20_000) }), await c.req.json());
+  if ("error" in r) return c.json({ error: r.error }, 400);
+  try {
+    await saveMemory(r.data.path, r.data.content, c.get("user").id);
+  } catch (err) {
+    if (err instanceof MemoryError) return c.json({ error: err.message }, 400);
+    throw err;
+  }
+  return c.json(await listMemories());
+});
+app.delete("/memories", async (c) => {
+  const path = c.req.query("path");
+  if (!path) return c.json({ error: "path required" }, 400);
+  try {
+    await deleteMemory(path);
+  } catch (err) {
+    if (err instanceof MemoryError) return c.json({ error: err.message }, 400);
+    throw err;
+  }
+  return c.json(await listMemories());
+});
 
 app.post("/checklists/:id/steps/:stepId/toggle", async (c) => {
   const cl = await toggleChecklistStep(c.req.param("id"), c.req.param("stepId"), c.get("user").id);

@@ -258,3 +258,12 @@ export const checklists = pgTable("checklists", {
   summaryAt: timestamp("summary_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// Pip's long-term memory: small text files under /memories, shared by everyone on the trip
+export const pipMemories = pgTable("pip_memories", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  path: text("path").notNull().unique(),
+  content: text("content").notNull().default(""),
+  updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

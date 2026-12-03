@@ -214,3 +214,22 @@ export function useSaveMe() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["bootstrap"] }),
   });
 }
+
+export type PipMemory = { path: string; content: string; updatedBy: string | null; updatedAt: string };
+
+export const useMemories = () => useQuery({ queryKey: ["memories"], queryFn: () => api<PipMemory[]>("/memories") });
+
+export function useMemoryActions() {
+  const qc = useQueryClient();
+  const onSuccess = (data: PipMemory[]) => qc.setQueryData(["memories"], data);
+  return {
+    save: useMutation({
+      mutationFn: (m: { path: string; content: string }) => api<PipMemory[]>("/memories", { method: "PUT", body: json(m) }),
+      onSuccess,
+    }),
+    remove: useMutation({
+      mutationFn: (path: string) => api<PipMemory[]>(`/memories?path=${encodeURIComponent(path)}`, { method: "DELETE" }),
+      onSuccess,
+    }),
+  };
+}

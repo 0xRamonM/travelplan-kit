@@ -4,6 +4,7 @@ import { NOTIFY_CATEGORIES } from "../../shared/items.js";
 import { api, useBootstrap, useSaveMe } from "../lib/api.js";
 import { disablePush, enablePush, pushState, type PushState } from "../lib/push.js";
 import { TripSettings } from "../components/TripSettings.js";
+import { PipMemorySection } from "../components/PipMemory.js";
 import { OFFLINE_HINT, useOnline } from "../lib/network.js";
 
 import { Button, cx } from "../components/ui.js";
@@ -153,6 +154,8 @@ export function SettingsPage({ onLogout }: { onLogout: () => void }) {
           </div>
         )}
       </section>
+
+      <PipMemorySection />
 
       {!tripOpen && (
         <Button variant="ghost" className="self-center" onClick={onLogout}>
