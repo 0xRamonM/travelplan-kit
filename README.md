@@ -114,6 +114,18 @@ The examples use `in.yourdomain.com`. A subdomain keeps the MX record away from 
    - `INBOUND_MODEL` (optional) overrides the email-reading model (default `claude-haiku-5-5`).
 6. **Try it:** forward a booking from your login address. It appears within a minute. Resend → **Emails → Receiving** and the webhook's delivery log help when it doesn't.
 
+### Forwarding automatically from Gmail
+
+A Gmail or Google Workspace filter can forward bookings with no one lifting a finger. The app shows the steps under **Inbox → Forward automatically from Gmail**: add the inbound address as a forwarding address, tap **Confirm forwarding** on Gmail's confirmation email (it shows up in the Inbox), then add a filter on the booking sites' `From` addresses that forwards to it.
+
+Auto-forwarded mail keeps the original `From:` (e.g. `noreply@booking.com`), so it's checked differently (`server/inbound/forwarding.ts`):
+
+- Gmail sets the envelope sender to `<account>+caf_=…@<account's domain>`, and that account must be one of the account emails or `INBOUND_EXTRA_SENDERS`;
+- SPF must pass for that envelope, which proves Google sent it for that account (Gmail won't let one account send as another);
+- the original email must pass DKIM or DMARC, so a forged booking can't ride in on a forward.
+
+Rejected forwards are logged with their header names (never values) to help debugging. `npm test` covers these checks.
+
 Locally, `npm run inbound:test -- --from you@example.com` signs a sample event and posts it to the local API (`--help` for options).
 
 ## Reminders and push notifications
