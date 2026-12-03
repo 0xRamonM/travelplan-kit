@@ -7,13 +7,15 @@ import type { InboxEmail, Item } from "../../shared/items.js";
 import { bareAddress, getReceivedEmail, listReceivedAttachments, type ReceivedEvent } from "./resend.js";
 import { bookingOwner, extractBooking, toDeadlineInputs, toItemInput, type Extraction } from "./extract.js";
 import { replaceEmailDeadlines } from "../notify/store.js";
+import { canonicalAddress, checkAutoForward, gmailConfirmation, header } from "./forwarding.js";
 
 type Row = typeof schema.inboundEmails.$inferSelect;
 type Proposal = Row["proposals"][number];
 
 export type ReceiveResult =
   | { ok: true; id: string; duplicate?: boolean }
-  | { ok: false; reason: "unknown_sender" | "failed_auth" };
+  | { ok: true; id: string; duplicate?: boolean; notice: true }
+  | { ok: false; reason: "unknown_sender" | "failed_auth" | "unknown_forwarder" };
 
 /**
  * Who may forward bookings: each user's login email, plus extra addresses from
@@ -22,37 +24,63 @@ export type ReceiveResult =
  */
 async function sendersByEmail() {
   const users = await listUsers();
-  const byEmail = new Map(users.map((u) => [u.email.toLowerCase(), u]));
+  const byEmail = new Map(users.map((u) => [canonicalAddress(u.email), u]));
   for (const pair of (process.env.INBOUND_EXTRA_SENDERS ?? "").split(",")) {
     const [extra, login] = pair.split("=").map((s) => s.trim().toLowerCase());
-    const user = login ? byEmail.get(login) : undefined;
-    if (extra && user) byEmail.set(extra, user);
+    const user = login ? byEmail.get(canonicalAddress(login)) : undefined;
+    if (extra && user) byEmail.set(canonicalAddress(extra), user);
   }
   return byEmail;
 }
 
 /**
- * Store an `email.received` event if it comes from one of the two users and
- * passed DKIM or DMARC (the From header alone is trivial to forge).
- * Returns quickly; call `processEmail` afterwards for the slow extraction.
+ * Store an `email.received` event when it's one of ours:
+ * - forwarded by hand from a user's address, passing DKIM or DMARC (the From header alone is trivial to forge);
+ * - auto-forwarded by a user's Gmail or Workspace filter (see forwarding.ts);
+ * - Gmail's forwarding-address confirmation for a user, kept as a notice with the code.
+ * Returns quickly; call `processEmail` afterwards for the slow extraction (not for notices).
  */
 export async function receiveEmail(event: ReceivedEvent): Promise<ReceiveResult> {
-  const byEmail = await sendersByEmail();
-  // Cheap check on the webhook metadata first, so strangers cost no API calls.
-  if (!byEmail.has(bareAddress(event.from))) return { ok: false, reason: "unknown_sender" };
-
   const existing = await db.query.inboundEmails.findFirst({
     where: eq(schema.inboundEmails.resendEmailId, event.email_id),
     columns: { id: true },
   });
   if (existing) return { ok: true, id: existing.id, duplicate: true };
 
+  const byEmail = await sendersByEmail();
+  // Auto-forwards keep the original From, so the full email (headers, auth) decides.
   const email = await getReceivedEmail(event.email_id);
-  const from = bareAddress(email.from);
-  const user = byEmail.get(from);
-  if (!user) return { ok: false, reason: "unknown_sender" };
-  const auth = email.authentication;
-  if (!auth || (auth.dkim !== "pass" && auth.dmarc !== "pass")) return { ok: false, reason: "failed_auth" };
+  const direct = byEmail.get(canonicalAddress(bareAddress(email.from)));
+  let user: NonNullable<typeof direct>;
+  let from: string;
+  let notice: string | null = null;
+  if (direct) {
+    const auth = email.authentication;
+    if (!auth || (auth.dkim !== "pass" && auth.dmarc !== "pass")) return { ok: false, reason: "failed_auth" };
+    user = direct;
+    from = bareAddress(email.from);
+  } else {
+    const confirm = gmailConfirmation(email, byEmail);
+    const fwd = confirm ? null : checkAutoForward(email, byEmail);
+    if (confirm) {
+      user = confirm.user;
+      from = confirm.account;
+      notice = confirm.code
+        ? `Gmail forwarding code: ${confirm.code}. Enter it in Gmail → Settings → Forwarding to finish setting up auto-forwarding for ${confirm.account}.`
+        : `Gmail sent a forwarding confirmation for ${confirm.account}. Open the email to confirm it.`;
+    } else if (fwd?.ok) {
+      user = fwd.user;
+      from = fwd.account;
+    } else {
+      if (fwd && fwd.reason !== "not_a_forward") {
+        // Header names only, never values, to debug forwards that don't verify.
+        console.warn("auto-forward rejected:", fwd.reason, "headers:", Object.keys(email.headers ?? {}).join(","));
+        return { ok: false, reason: fwd.reason === "failed_auth" ? "failed_auth" : "unknown_forwarder" };
+      }
+      if (header(email.headers, "x-forwarded-for")) console.warn("forward without a Gmail envelope; headers:", Object.keys(email.headers ?? {}).join(","));
+      return { ok: false, reason: "unknown_sender" };
+    }
+  }
 
   const [row] = await db
     .insert(schema.inboundEmails)
@@ -60,6 +88,7 @@ export async function receiveEmail(event: ReceivedEvent): Promise<ReceiveResult>
       resendEmailId: email.id,
       fromAddress: from,
       userId: user.id,
+      ...(notice ? { status: "notice", error: notice } : {}),
       subject: email.subject,
       receivedAt: new Date(email.created_at),
       text: email.text,
@@ -82,7 +111,7 @@ export async function receiveEmail(event: ReceivedEvent): Promise<ReceiveResult>
     });
     return { ok: true, id: again!.id, duplicate: true };
   }
-  return { ok: true, id: row.id };
+  return notice ? { ok: true, id: row.id, notice: true } : { ok: true, id: row.id };
 }
 
 /** Run extraction for a stored email and save the proposals. Never throws. */

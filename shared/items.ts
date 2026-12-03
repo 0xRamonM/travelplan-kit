@@ -232,7 +232,7 @@ export type Trip = {
   passport: string | null;
 };
 
-export type InboxStatus = "processing" | "pending" | "done" | "failed" | "ignored" | "archived";
+export type InboxStatus = "processing" | "pending" | "done" | "failed" | "ignored" | "notice" | "archived";
 
 /** A forwarded booking email and the items proposed from it. */
 export type InboxEmail = {

@@ -20,7 +20,8 @@
     "inbound:test": "tsx --env-file-if-exists=.env scripts/inbound-test.ts",
     "trip:set": "tsx --env-file-if-exists=.env scripts/trip-set.ts",
     "setup": "node scripts/setup.mjs",
-    "leak:check": "node scripts/leak-guard.mjs"
+    "leak:check": "node scripts/leak-guard.mjs",
+    "test": "tsx --test server/**/*.test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.135.0",

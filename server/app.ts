@@ -138,7 +138,7 @@ app.post("/inbound/resend", async (c) => {
     return c.json({ ok: true, ignored: r.reason });
   }
   // Extraction can outlast the webhook timeout; finish it after responding.
-  if (!r.duplicate) waitUntil(processEmail(r.id));
+  if (!r.duplicate && !("notice" in r)) waitUntil(processEmail(r.id));
   return c.json({ ok: true, id: r.id, duplicate: r.duplicate ?? false });
 });
 

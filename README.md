@@ -89,7 +89,7 @@ Schema change: edit `server/schema.ts`, then run `npm run db:generate` and commi
 You forward a confirmation to e.g. `trips@in.yourdomain.com`. Resend receives it and POSTs an `email.received` event to `/api/inbound/resend`. The webhook:
 
 1. checks the Svix signature (`RESEND_WEBHOOK_SECRET`) and rejects anything unsigned or older than 5 minutes;
-2. keeps only mail **from one of the account emails** (the `users` table, plus `INBOUND_EXTRA_SENDERS`) that also passed DKIM or DMARC, so a forged `From:` is not enough;
+2. keeps only mail **from one of the account emails** (the `users` table, plus `INBOUND_EXTRA_SENDERS`) that also passed DKIM or DMARC, so a forged `From:` is not enough. Gmail auto-forwards (see below) are accepted too;
 3. fetches the full body and PDF attachments from Resend's Receiving API, stores the email in `inbound_emails`, and replies 200;
 4. after replying, sends it to Claude (structured output, no tools) to pull out one item per segment plus any deadlines. Email content is treated as data only, and every field is re-validated against the item schema.
 

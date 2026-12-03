@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Archive, Check, Copy, FileText, Loader2, Mail, Pencil, RotateCcw, X } from "lucide-react";
+import { Archive, Check, Copy, FileText, KeyRound, Loader2, Mail, Pencil, RotateCcw, X } from "lucide-react";
 import type { InboxEmail, Item, ItemInput } from "../../shared/items.js";
 import { api, useApproveProposal, useBootstrap, useInbox, useInboxAction, useItems, useRemoveProposal } from "../lib/api.js";
 import { AlertsTab } from "./AlertsTab.js";
@@ -127,6 +127,13 @@ function EmailCard({ email, onEdit, onOpenItem }: { email: InboxEmail; onEdit: (
         </div>
       )}
 
+      {email.status === "notice" && (
+        <div className="flex items-start gap-2 rounded-2xl bg-warn-soft px-3 py-2.5 text-sm font-semibold text-ink">
+          <KeyRound size={16} className="mt-0.5 shrink-0 text-warn" />
+          <span>{email.error}</span>
+        </div>
+      )}
+
       {email.summary && email.status !== "ignored" && <p className="text-sm text-ink-soft">{email.summary}</p>}
 
       {email.proposals.map((p, i) => {
@@ -200,6 +207,32 @@ function EmailCard({ email, onEdit, onOpenItem }: { email: InboxEmail; onEdit: (
   );
 }
 
+const BOOKING_SENDERS = "booking.com OR airbnb.com OR agoda.com OR expedia.com OR hotels.com OR trip.com OR hostelworld.com OR getyourguide.com";
+
+function AutoForwardHelp({ address }: { address?: string | null }) {
+  const to = address ?? "the trip address";
+  return (
+    <details className="rounded-2xl bg-cream px-4 py-3 text-sm text-ink-soft [&_summary]:cursor-pointer">
+      <summary className="font-semibold text-ink">Forward automatically from Gmail</summary>
+      <ol className="mt-2 flex list-decimal flex-col gap-1.5 pl-5">
+        <li>
+          In Gmail, open Settings → <b>Forwarding and POP/IMAP</b> → <b>Add a forwarding address</b> and enter {to}.
+        </li>
+        <li>Gmail's confirmation code shows up here in the Inbox within a minute. Enter it in Gmail.</li>
+        <li>
+          Create a filter with <b>From</b> set to the sites you book with, for example{" "}
+          <code className="break-all rounded bg-paper px-1 py-0.5 text-xs">{BOOKING_SENDERS}</code>
+          , plus your airlines.
+        </li>
+        <li>
+          Choose <b>Forward it to</b> {to}. You keep your own copy, and anything that isn't a booking is ignored.
+        </li>
+      </ol>
+      <p className="mt-2">Works for each person's Gmail or Google Workspace address that's set up in this app.</p>
+    </details>
+  );
+}
+
 function ForwardAddress({ address }: { address: string }) {
   const [copied, setCopied] = useState(false);
   return (
@@ -259,6 +292,7 @@ export function InboxPage() {
             Forward booking confirmations{address ? " to " : " to the trip address"}
             {address && <ForwardAddress address={address} />} and they go straight onto the calendar. Remove anything that's wrong.
           </p>
+          <AutoForwardHelp address={address} />
           {isPending ? null : !emails?.length ? (
             <Empty emoji="📬" title="No emails yet">
               Forward a flight, hotel or tour confirmation from your own email address and it shows up here in a minute.
