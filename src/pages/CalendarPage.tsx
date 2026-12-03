@@ -78,7 +78,7 @@ function EventPill({ arg, narrow }: { arg: EventContentArg; narrow: boolean }) {
         <span className={cx("rounded-full px-2 py-0.5 text-xs", TYPE_STYLE[it.type])}>{TYPE_META[it.type].emoji}</span>
         {it.title}
         {it.status === "idea" && <span className="text-xs font-bold text-ink-faint">idea</span>}
-        {it.status === "booked" && <span className="text-xs font-bold text-[#276b4d]">✓</span>}
+        {it.status === "booked" && <span className="text-xs font-bold text-ok">✓</span>}
       </span>
     );
   }
@@ -87,7 +87,7 @@ function EventPill({ arg, narrow }: { arg: EventContentArg; narrow: boolean }) {
       className={cx(
         "flex h-full w-full min-w-0 items-start gap-1 overflow-hidden rounded-[10px] px-1.5 py-[3px] text-[12px] font-bold leading-tight",
         TYPE_STYLE[it.type],
-        it.status === "idea" && "border border-dashed border-current/40 bg-white/70",
+        it.status === "idea" && "border border-dashed border-current/40 bg-card/70",
         it.status === "cancelled" && "line-through opacity-50",
       )}
     >
@@ -182,10 +182,10 @@ export function CalendarPage() {
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex items-center gap-1">
-          <button className="rounded-full p-2 hover:bg-white" onClick={() => api()?.prev()} aria-label="Previous">
+          <button className="rounded-full p-2 hover:bg-card" onClick={() => api()?.prev()} aria-label="Previous">
             <ChevronLeft size={20} />
           </button>
-          <button className="rounded-full p-2 hover:bg-white" onClick={() => api()?.next()} aria-label="Next">
+          <button className="rounded-full p-2 hover:bg-card" onClick={() => api()?.next()} aria-label="Next">
             <ChevronRight size={20} />
           </button>
           <h2 className="ml-1 whitespace-nowrap font-display text-2xl font-semibold">{title}</h2>
@@ -199,7 +199,7 @@ export function CalendarPage() {
               Today
             </Button>
           </div>
-          <div className="flex rounded-full border border-line bg-white p-0.5 shadow-soft">
+          <div className="flex rounded-full border border-line bg-card p-0.5 shadow-soft">
             {VIEWS.map((v) => (
               <button
                 key={v.id}
@@ -209,7 +209,7 @@ export function CalendarPage() {
                 }}
                 className={cx(
                   "rounded-full px-3 py-1 text-sm font-bold transition",
-                  view === v.id ? "bg-ink text-white" : "text-ink-soft hover:text-ink",
+                  view === v.id ? "bg-ink text-on-ink" : "text-ink-soft hover:text-ink",
                 )}
               >
                 {v.label}
@@ -328,7 +328,7 @@ export function CalendarPage() {
                   setDay(null);
                   setSelected(it);
                 }}
-                className="flex items-center gap-3 rounded-2xl border border-line bg-white p-3 text-left"
+                className="flex items-center gap-3 rounded-2xl border border-line bg-card p-3 text-left"
               >
                 <span className={cx("grid h-10 w-10 shrink-0 place-items-center rounded-2xl text-lg", TYPE_STYLE[it.type])}>
                   {TYPE_META[it.type].emoji}

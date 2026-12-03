@@ -5,6 +5,9 @@ import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client
 import { createSyncStoragePersister } from "@tanstack/query-sync-storage-persister";
 import { App } from "./App.js";
 import "./index.css";
+import { initTheme } from "./lib/theme.js";
+
+initTheme();
 
 const queryClient = new QueryClient({
   defaultOptions: {

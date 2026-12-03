@@ -44,7 +44,7 @@ export function LoginPage({ onLoggedIn }: { onLoggedIn: () => void }) {
               required
             />
           </Field>
-          {error && <div className="rounded-2xl bg-[#fff1ea] px-4 py-2.5 text-sm font-semibold text-[#c2410c]">{error}</div>}
+          {error && <div className="rounded-2xl bg-danger-soft px-4 py-2.5 text-sm font-semibold text-danger">{error}</div>}
           <Button type="submit" disabled={busy} className="mt-1">
             {busy ? "Signing in…" : "Let's go"}
           </Button>

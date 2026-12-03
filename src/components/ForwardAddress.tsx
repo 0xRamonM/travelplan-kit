@@ -31,7 +31,7 @@ export function ForwardAddress({ className, compact }: { className?: string; com
       onClick={copy}
       title="Copy the address to forward booking emails to"
       className={cx(
-        "flex min-w-0 items-center gap-2 rounded-2xl border border-dashed border-ink/20 bg-white text-left transition hover:border-coral active:scale-[0.98]",
+        "flex min-w-0 items-center gap-2 rounded-2xl border border-dashed border-ink/20 bg-card text-left transition hover:border-coral active:scale-[0.98]",
         compact ? "px-3 py-1.5" : "w-full px-4 py-3",
         className,
       )}
@@ -41,7 +41,7 @@ export function ForwardAddress({ className, compact }: { className?: string; com
         {!compact && <span className="block text-xs font-bold uppercase tracking-wide text-ink-soft">Forward bookings to</span>}
         <span className={cx("block truncate font-semibold", compact ? "text-sm" : "text-[15px]")}>{address}</span>
       </span>
-      <span className={cx("flex shrink-0 items-center gap-1 text-xs font-bold", copied ? "text-[#276b4d]" : "text-ink-soft")}>
+      <span className={cx("flex shrink-0 items-center gap-1 text-xs font-bold", copied ? "text-ok" : "text-ink-soft")}>
         {copied ? <Check size={16} /> : <Copy size={16} />}
         {copied ? "Copied" : !compact && "Copy"}
       </span>

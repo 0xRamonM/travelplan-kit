@@ -57,7 +57,7 @@ function IdeaCard({ it, i, onOpen, weeks }: { it: Item; i: number; onOpen: () =>
         onChange={(e) => save.mutate({ id: it.id, data: { ideaWeek: e.target.value || null } })}
         disabled={!online}
         title={online ? undefined : OFFLINE_HINT}
-        className="mt-auto self-start rounded-full border border-line bg-white px-2.5 py-1 text-xs font-bold text-ink-soft outline-none"
+        className="mt-auto self-start rounded-full border border-line bg-card px-2.5 py-1 text-xs font-bold text-ink-soft outline-none"
         aria-label="Move to week"
       >
         <option value="">Anytime</option>
@@ -144,7 +144,7 @@ export function IdeasPage() {
                   {fmtDate(w.start, { weekday: "short", day: "numeric", month: "short" })} – {fmtDate(w.end, { weekday: "short", day: "numeric", month: "short" })}
                 </span>
                 {w.countries.map((c) => (
-                  <span key={c} className="rounded-full bg-coral-soft px-2.5 py-0.5 text-xs font-bold text-[#8f4e22]">
+                  <span key={c} className="rounded-full bg-coral-soft px-2.5 py-0.5 text-xs font-bold text-car-ink">
                     {c}
                   </span>
                 ))}
@@ -154,7 +154,7 @@ export function IdeasPage() {
                   onClick={() => setDraft({ type: "activity", status: "idea", ideaWeek: w.start })}
                   disabled={!online}
                   title={online ? undefined : OFFLINE_HINT}
-                  className="ml-auto rounded-full p-1.5 text-ink-faint hover:bg-white hover:text-coral"
+                  className="ml-auto rounded-full p-1.5 text-ink-faint hover:bg-card hover:text-coral"
                   aria-label={`Add idea to week ${w.index}`}
                 >
                   <Plus size={16} />

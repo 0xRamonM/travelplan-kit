@@ -59,7 +59,7 @@ function OriginalEmail({ id }: { id: string }) {
         {open ? "Hide original email" : "Show original email"}
       </button>
       {open && (
-        <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-2xl border border-line bg-white px-3 py-2 font-sans text-sm text-ink-soft">
+        <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-2xl border border-line bg-card px-3 py-2 font-sans text-sm text-ink-soft">
           {text ?? "Loading…"}
         </pre>
       )}
@@ -135,13 +135,13 @@ function EmailCard({ email, onEdit, onOpenItem }: { email: InboxEmail; onEdit: (
         return (
           <div
             key={i}
-            className={cx("flex flex-col gap-3 rounded-3xl border bg-white/70 p-4", pending ? "border-coral/40" : "border-line", removed && "opacity-60")}
+            className={cx("flex flex-col gap-3 rounded-3xl border bg-card/70 p-4", pending ? "border-coral/40" : "border-line", removed && "opacity-60")}
           >
             <div className="flex flex-wrap items-center gap-2">
               <TypeBadge type={p.item.type ?? "note"} />
               <span className={cx("font-display font-semibold", removed && "line-through")}>{p.item.title}</span>
               {p.state === "approved" && (
-                <span className="rounded-full bg-[#e6f6ec] px-2 py-0.5 text-xs font-bold text-[#1f7a46]">
+                <span className="rounded-full bg-ok-soft px-2 py-0.5 text-xs font-bold text-ok">
                   {p.action === "updated" ? "Updated on the calendar" : p.action === "cancelled" ? "Marked cancelled" : "Added to the calendar"}
                 </span>
               )}
@@ -194,7 +194,7 @@ function EmailCard({ email, onEdit, onOpenItem }: { email: InboxEmail; onEdit: (
         );
       })}
 
-      {error && <div className="rounded-2xl bg-[#fff1ea] px-4 py-2.5 text-sm font-semibold text-[#c2410c]">{error}</div>}
+      {error && <div className="rounded-2xl bg-danger-soft px-4 py-2.5 text-sm font-semibold text-danger">{error}</div>}
       <OriginalEmail id={email.id} />
     </article>
   );
@@ -210,7 +210,7 @@ function ForwardAddress({ address }: { address: string }) {
           setTimeout(() => setCopied(false), 1500);
         });
       }}
-      className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1 font-mono text-sm font-semibold hover:bg-cream"
+      className="inline-flex items-center gap-1.5 rounded-full border border-line bg-card px-3 py-1 font-mono text-sm font-semibold hover:bg-cream"
     >
       {address} {copied ? <Check size={14} /> : <Copy size={14} />}
     </button>
@@ -238,12 +238,12 @@ export function InboxPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h2 className="squiggle inline-block font-display text-2xl font-semibold">Inbox</h2>
-        <div className="flex rounded-full border border-line bg-white p-0.5 shadow-soft">
+        <div className="flex rounded-full border border-line bg-card p-0.5 shadow-soft">
           {(["alerts", "emails"] as const).map((t) => (
             <button
               key={t}
               onClick={() => pick(t)}
-              className={cx("rounded-full px-4 py-1.5 text-sm font-bold transition", tab === t ? "bg-ink text-white" : "text-ink-soft hover:text-ink")}
+              className={cx("rounded-full px-4 py-1.5 text-sm font-bold transition", tab === t ? "bg-ink text-on-ink" : "text-ink-soft hover:text-ink")}
             >
               {t === "alerts" ? "Alerts" : "Emails"}
             </button>

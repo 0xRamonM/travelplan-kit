@@ -68,7 +68,7 @@ function ExpenseForm({ initial, onDone }: { initial?: Expense; onDone: () => voi
             onClick={() => setCategory(c)}
             className={cx(
               "rounded-full border px-3 py-1.5 text-sm font-bold transition",
-              c === category ? "border-ink/20 text-ink" : "border-line bg-white text-ink-soft",
+              c === category ? "border-ink/20 text-ink" : "border-line bg-card text-ink-soft",
             )}
             style={c === category ? { background: CAT_COLOR[c] } : undefined}
           >
@@ -101,7 +101,7 @@ function ExpenseForm({ initial, onDone }: { initial?: Expense; onDone: () => voi
           </Select>
         </Field>
       </div>
-      {error && <div className="rounded-2xl bg-[#fff1ea] px-4 py-2.5 text-sm font-semibold text-[#c2410c]">{error}</div>}
+      {error && <div className="rounded-2xl bg-danger-soft px-4 py-2.5 text-sm font-semibold text-danger">{error}</div>}
       <div className="flex justify-between gap-2 pt-2">
         {initial ? (
           <Button needsNet

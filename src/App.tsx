@@ -60,7 +60,7 @@ function OfflineBanner({ syncedAt }: { syncedAt: number }) {
     ? new Date(syncedAt).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
     : "never";
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-2xl border border-dashed border-ink/20 bg-white/80 px-4 py-2 text-sm">
+    <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-2xl border border-dashed border-ink/20 bg-card/80 px-4 py-2 text-sm">
       <span className="font-bold">Offline · last synced {when}</span>
       <span className="text-ink-soft">View only; changes need a connection.</span>
     </div>
@@ -169,7 +169,7 @@ function Shell() {
               className={cx(
                 "relative flex items-center gap-3 rounded-2xl py-2.5 font-bold transition",
                 collapsed ? "justify-center px-0" : "px-3",
-                tab === t.id ? "bg-white text-ink shadow-soft" : "text-ink-soft hover:bg-white/60 hover:text-ink",
+                tab === t.id ? "bg-card text-ink shadow-soft" : "text-ink-soft hover:bg-card/60 hover:text-ink",
               )}
             >
               <t.icon size={20} className="shrink-0" />
@@ -189,7 +189,7 @@ function Shell() {
             className={cx(
               "flex items-center gap-3 rounded-2xl py-2 font-bold transition",
               collapsed ? "justify-center" : "px-3",
-              tab === "settings" ? "bg-white text-ink shadow-soft" : "text-ink-soft hover:bg-white/60 hover:text-ink",
+              tab === "settings" ? "bg-card text-ink shadow-soft" : "text-ink-soft hover:bg-card/60 hover:text-ink",
             )}
             title="Settings"
           >
@@ -198,7 +198,7 @@ function Shell() {
           </button>
           <button
             onClick={toggleSidebar}
-            className={cx("flex items-center gap-3 rounded-2xl py-2 font-bold text-ink-soft hover:bg-white/60 hover:text-ink", collapsed ? "justify-center" : "px-3")}
+            className={cx("flex items-center gap-3 rounded-2xl py-2 font-bold text-ink-soft hover:bg-card/60 hover:text-ink", collapsed ? "justify-center" : "px-3")}
             title={collapsed ? "Expand" : "Collapse"}
           >
             {collapsed ? <PanelLeftOpen size={20} /> : <PanelLeftClose size={20} />}
@@ -220,7 +220,7 @@ function Shell() {
             </div>
           </div>
           <ForwardAddress compact className="hidden shrink-0 sm:flex" />
-          <button onClick={() => go("settings")} className="rounded-full p-2 text-ink-soft hover:bg-white sm:hidden" aria-label="Settings">
+          <button onClick={() => go("settings")} className="rounded-full p-2 text-ink-soft hover:bg-card sm:hidden" aria-label="Settings">
             <Settings2 size={20} />
           </button>
         </header>
@@ -240,7 +240,7 @@ function Shell() {
       <button
         onClick={() => setChatOpen(true)}
         className={cx(
-          "fixed z-40 hidden items-center gap-2 rounded-full bg-ink py-2.5 pr-5 pl-3 font-bold text-white shadow-pop transition hover:-translate-y-0.5 sm:flex sm:right-6 sm:bottom-6",
+          "fixed z-40 hidden items-center gap-2 rounded-full bg-ink py-2.5 pr-5 pl-3 font-bold text-on-ink shadow-pop transition hover:-translate-y-0.5 sm:flex sm:right-6 sm:bottom-6",
           chatOpen && "sm:hidden",
         )}
       >

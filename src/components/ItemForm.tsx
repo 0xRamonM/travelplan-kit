@@ -168,7 +168,7 @@ export function ItemForm({
             onClick={() => pickType(t)}
             className={cx(
               "rounded-full px-3 py-1.5 text-sm font-bold transition",
-              t === type ? cx(TYPE_STYLE[t], "ring-2 ring-ink/15") : "bg-white text-ink-soft border border-line hover:bg-cream",
+              t === type ? cx(TYPE_STYLE[t], "ring-2 ring-ink/15") : "bg-card text-ink-soft border border-line hover:bg-cream",
             )}
           >
             {TYPE_META[t].emoji} {TYPE_META[t].label}
@@ -185,7 +185,7 @@ export function ItemForm({
         />
       </Field>
 
-      <div className="rounded-3xl border border-line bg-white/60 p-4">
+      <div className="rounded-3xl border border-line bg-card/60 p-4">
         <div className="mb-3 flex items-center justify-between">
           <span className="font-display font-semibold">When</span>
           <label className="flex items-center gap-2 text-sm font-semibold text-ink-soft">
@@ -281,7 +281,7 @@ export function ItemForm({
         </Field>
       </div>
 
-      <div className="rounded-3xl border border-line bg-white/60 p-4">
+      <div className="rounded-3xl border border-line bg-card/60 p-4">
         <div className="mb-3 font-display font-semibold">Cost</div>
         <div className="grid grid-cols-[1fr_auto] gap-3">
           <Field label="Amount">
@@ -313,7 +313,7 @@ export function ItemForm({
         <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Anything worth remembering" />
       </Field>
 
-      {error && <div className="rounded-2xl bg-[#fff1ea] px-4 py-2.5 text-sm font-semibold text-[#c2410c]">{error}</div>}
+      {error && <div className="rounded-2xl bg-danger-soft px-4 py-2.5 text-sm font-semibold text-danger">{error}</div>}
 
       <div className="sticky bottom-0 -mx-5 flex justify-end gap-2 border-t border-line bg-paper/95 px-5 pt-3 backdrop-blur">
         <Button type="button" variant="ghost" onClick={onCancel}>

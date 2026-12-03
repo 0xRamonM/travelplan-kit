@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* `dark:` follows the app theme (System / Light / Dark in Settings), set as data-theme on <html> */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 @theme {
   --font-display: "Fredoka", ui-rounded, system-ui, sans-serif;
   --font-sans: "Nunito", ui-rounded, system-ui, sans-serif;
@@ -13,6 +16,23 @@
   --color-coral: #ff8f7a;
   --color-coral-soft: #ffe3d3;
   --color-sun: #ffd36e;
+
+  /* surfaces and text that flip in dark mode */
+  --color-card: #ffffff;
+  --color-on-ink: #ffffff;
+  --color-pastel-ink: #3b3340; /* text on pastel fills (avatars), same in both themes */
+  --color-cream-deep: #fbf3e6;
+  --color-today: #fff1c9;
+
+  /* status colours */
+  --color-danger: #c2410c;
+  --color-danger-soft: #fff1ea;
+  --color-danger-line: #f5c2ad;
+  --color-ok: #276b4d;
+  --color-ok-soft: #e7f8ee;
+  --color-ok-line: #8fd3ae;
+  --color-warn: #7d6312;
+  --color-warn-soft: #fff7dc;
 
   /* one pastel pair per item type: background / ink */
   --color-flight: #cfe9f7;
@@ -43,6 +63,55 @@ body,
 /* Height of the phone tab bar; panels and sheets stop above it */
 :root {
   --tabbar-h: calc(61px + env(safe-area-inset-bottom));
+  --dots: rgba(59, 51, 64, 0.07);
+  --trip-day: rgba(255, 227, 211, 0.18);
+  color-scheme: light;
+}
+
+/* ---------- Dark mode: a warm plum night, same pastels turned down ---------- */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --dots: rgba(255, 255, 255, 0.045);
+  --trip-day: rgba(255, 143, 122, 0.06);
+
+  --color-cream: #1d1820;
+  --color-paper: #27212b;
+  --color-card: #2f2833;
+  --color-ink: #f3e9e4;
+  --color-ink-soft: #b9adb6;
+  --color-ink-faint: #7d7280;
+  --color-line: #3d3442;
+  --color-coral-soft: #4a2d2b;
+  --color-on-ink: #1d1820;
+  --color-cream-deep: #2c2530;
+  --color-today: #3a3120;
+
+  --color-danger: #ff9b7a;
+  --color-danger-soft: #43261f;
+  --color-danger-line: #6b3a2e;
+  --color-ok: #8fdcb2;
+  --color-ok-soft: #1f3a2d;
+  --color-ok-line: #3f7a5c;
+  --color-warn: #f5d77a;
+  --color-warn-soft: #3d3420;
+
+  --color-flight: #1f3646;
+  --color-flight-ink: #a9d8f2;
+  --color-hotel: #322a4a;
+  --color-hotel-ink: #cdbcf5;
+  --color-car: #45301f;
+  --color-car-ink: #ffc29a;
+  --color-activity: #1f3a2d;
+  --color-activity-ink: #9fe0bd;
+  --color-food: #3d3420;
+  --color-food-ink: #f5d77a;
+  --color-transport: #44262f;
+  --color-transport-ink: #ffb3c6;
+  --color-note: #33302b;
+  --color-note-ink: #d9cfc1;
+
+  --shadow-soft: 0 1px 0 rgba(0, 0, 0, 0.25), 0 6px 18px -8px rgba(0, 0, 0, 0.6);
+  --shadow-pop: 0 2px 0 rgba(0, 0, 0, 0.3), 0 18px 40px -12px rgba(0, 0, 0, 0.7);
 }
 @media (min-width: 640px) {
   :root {
@@ -62,7 +131,7 @@ body,
 body {
   background-color: var(--color-cream);
   /* faint dotted notebook paper */
-  background-image: radial-gradient(rgba(59, 51, 64, 0.07) 1px, transparent 1px);
+  background-image: radial-gradient(var(--dots) 1px, transparent 1px);
   background-size: 22px 22px;
   color: var(--color-ink);
   font-family: var(--font-sans);
@@ -97,10 +166,10 @@ button {
 .fc {
   --fc-border-color: var(--color-line);
   --fc-page-bg-color: transparent;
-  --fc-neutral-bg-color: #fbf3e6;
-  --fc-today-bg-color: #fff1c9;
+  --fc-neutral-bg-color: var(--color-cream-deep);
+  --fc-today-bg-color: var(--color-today);
   --fc-event-border-color: transparent;
-  --fc-list-event-hover-bg-color: #fbf3e6;
+  --fc-list-event-hover-bg-color: var(--color-cream-deep);
   font-family: var(--font-sans);
 }
 .fc .fc-scrollgrid {
@@ -123,7 +192,7 @@ button {
 }
 .fc .fc-day-today .fc-daygrid-day-number {
   background: var(--color-sun);
-  color: var(--color-ink);
+  color: var(--color-pastel-ink);
   border-radius: 999px;
   margin: 4px;
   padding: 2px 8px;
@@ -132,7 +201,7 @@ button {
   opacity: 0.45;
 }
 .fc .trip-day {
-  background: rgba(255, 227, 211, 0.18);
+  background: var(--trip-day);
 }
 .fc .fc-daygrid-event {
   border-radius: 10px;
@@ -163,7 +232,7 @@ button {
   background: var(--color-paper);
 }
 .fc .fc-list-day-cushion {
-  background: #fbf3e6;
+  background: var(--color-cream-deep);
   font-family: var(--font-display);
 }
 .fc .fc-list-event td {
@@ -173,6 +242,7 @@ button {
   display: none;
 }
 .fc .fc-popover {
+  background: var(--color-paper);
   border-radius: 16px;
   overflow: hidden;
   box-shadow: var(--shadow-pop);

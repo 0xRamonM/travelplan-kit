@@ -240,7 +240,7 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
               m.role === "user" ? (
                 <div key={i} className="ml-10 flex flex-col items-end gap-1.5 self-end">
                   {m.files.map((f, j) => (
-                    <span key={j} className="inline-flex max-w-full items-center gap-1.5 rounded-2xl border border-line bg-white px-3 py-1.5 text-sm font-semibold">
+                    <span key={j} className="inline-flex max-w-full items-center gap-1.5 rounded-2xl border border-line bg-card px-3 py-1.5 text-sm font-semibold">
                       <FileText size={15} className="shrink-0 text-coral" />
                       <span className="truncate">{f}</span>
                     </span>
@@ -256,9 +256,9 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
                           key={t.id}
                           className={cx(
                             "rounded-full px-2.5 py-1 text-xs font-bold",
-                            t.status === "running" && "animate-pulse bg-sun/50 text-[#7d6312]",
+                            t.status === "running" && "animate-pulse bg-sun/50 text-warn",
                             t.status === "done" && "bg-activity text-activity-ink",
-                            t.status === "error" && "bg-[#fff1ea] text-[#c2410c]",
+                            t.status === "error" && "bg-danger-soft text-danger",
                           )}
                         >
                           {t.status === "done" ? "✓ " : t.status === "error" ? "✗ " : ""}
@@ -272,7 +272,7 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
                       {m.text ? <Markdown text={m.text} /> : <span className="animate-pulse text-ink-soft">thinking…</span>}
                     </div>
                   )}
-                  {m.error && <div className="text-sm font-semibold text-[#c2410c]">{m.error}</div>}
+                  {m.error && <div className="text-sm font-semibold text-danger">{m.error}</div>}
                 </div>
               ),
             )}
@@ -291,7 +291,7 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
                 key={u.key}
                 className={cx(
                   "inline-flex max-w-[220px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold",
-                  u.status === "error" ? "border-[#f5c2ad] bg-[#fff1ea] text-[#c2410c]" : "border-line bg-white",
+                  u.status === "error" ? "border-danger-line bg-danger-soft text-danger" : "border-line bg-card",
                 )}
                 title={u.error}
               >
@@ -345,7 +345,7 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
             }}
             placeholder={online ? "Ask Pip anything…" : "Offline"}
             disabled={!online}
-            className="max-h-32 min-h-11 flex-1 resize-none rounded-3xl border border-line bg-white px-4 py-2.5 text-[15px] outline-none focus:border-coral"
+            className="max-h-32 min-h-11 flex-1 resize-none rounded-3xl border border-line bg-card px-4 py-2.5 text-[15px] outline-none focus:border-coral"
           />
           <button
             type="submit"

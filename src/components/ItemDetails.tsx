@@ -20,11 +20,11 @@ function CopyCode({ code }: { code: string }) {
           setTimeout(() => setDone(false), 1200);
         });
       }}
-      className="inline-flex items-center gap-1.5 rounded-xl border-2 border-dashed border-ink/20 bg-white px-2.5 py-1 font-mono text-sm font-bold tracking-wider hover:border-coral"
+      className="inline-flex items-center gap-1.5 rounded-xl border-2 border-dashed border-ink/20 bg-card px-2.5 py-1 font-mono text-sm font-bold tracking-wider hover:border-coral"
       title="Copy"
     >
       {code}
-      {done ? <Check size={14} className="text-[#276b4d]" /> : <Copy size={14} className="text-ink-faint" />}
+      {done ? <Check size={14} className="text-ok" /> : <Copy size={14} className="text-ink-faint" />}
     </button>
   );
 }
@@ -181,12 +181,12 @@ function ItemDeadlines({ item }: { item: Item }) {
               onClick={() => setStatus.mutate({ id: d.id, status: done ? "open" : "done" })}
               disabled={!online}
               title={online ? undefined : OFFLINE_HINT}
-              className={cx("rounded-full px-2.5 py-1 text-xs font-bold", done ? "bg-[#e7f8ee] text-[#276b4d]" : "bg-white text-ink-soft hover:text-coral")}
+              className={cx("rounded-full px-2.5 py-1 text-xs font-bold", done ? "bg-ok-soft text-ok" : "bg-card text-ink-soft hover:text-coral")}
             >
               {done ? "✓ Done" : "Mark done"}
             </button>
             {d.source !== "email" && online && (
-              <button onClick={() => remove.mutate(d.id)} className="text-ink-faint hover:text-[#c2410c]" aria-label="Delete deadline">
+              <button onClick={() => remove.mutate(d.id)} className="text-ink-faint hover:text-danger" aria-label="Delete deadline">
                 <X size={16} />
               </button>
             )}
@@ -195,7 +195,7 @@ function ItemDeadlines({ item }: { item: Item }) {
       })}
       {adding ? (
         <form
-          className="grid grid-cols-2 gap-2 rounded-2xl border border-line bg-white/70 p-3"
+          className="grid grid-cols-2 gap-2 rounded-2xl border border-line bg-card/70 p-3"
           onSubmit={async (e) => {
             e.preventDefault();
             if (!date) return;

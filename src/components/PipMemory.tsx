@@ -15,7 +15,7 @@ function MemoryFile({ m }: { m: PipMemory }) {
   const when = new Date(m.updatedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
   return (
-    <li className="flex flex-col gap-2 rounded-2xl bg-white/80 p-3">
+    <li className="flex flex-col gap-2 rounded-2xl bg-card/80 p-3">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <div className="font-semibold capitalize">{shortName(m.path)}</div>
@@ -47,7 +47,7 @@ function MemoryFile({ m }: { m: PipMemory }) {
             rows={Math.min(14, Math.max(4, text.split("\n").length + 1))}
             className="w-full rounded-xl border border-line bg-paper p-3 font-mono text-sm"
           />
-          {save.error && <p className="text-sm text-[#c2410c]">{save.error.message}</p>}
+          {save.error && <p className="text-sm text-danger">{save.error.message}</p>}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={() => (setText(m.content), setEditing(false))}>
               Cancel
@@ -71,7 +71,7 @@ function NewNote({ onDone }: { onDone: () => void }) {
   const slug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   return (
     <form
-      className="flex flex-col gap-2 rounded-2xl bg-white/80 p-3"
+      className="flex flex-col gap-2 rounded-2xl bg-card/80 p-3"
       onSubmit={(e) => {
         e.preventDefault();
         if (slug) save.mutate({ path: `${ROOT}${slug}.md`, content: text }, { onSuccess: onDone });
@@ -85,7 +85,7 @@ function NewNote({ onDone }: { onDone: () => void }) {
         rows={4}
         className="w-full rounded-xl border border-line bg-paper p-3 text-sm"
       />
-      {save.error && <p className="text-sm text-[#c2410c]">{save.error.message}</p>}
+      {save.error && <p className="text-sm text-danger">{save.error.message}</p>}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={onDone}>
           Cancel

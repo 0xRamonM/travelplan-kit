@@ -5,6 +5,7 @@ import { api, useBootstrap, useSaveMe } from "../lib/api.js";
 import { disablePush, enablePush, pushState, type PushState } from "../lib/push.js";
 import { TripSettings } from "../components/TripSettings.js";
 import { PipMemorySection } from "../components/PipMemory.js";
+import { useThemePref, type ThemePref } from "../lib/theme.js";
 import { OFFLINE_HINT, useOnline } from "../lib/network.js";
 
 import { Button, cx } from "../components/ui.js";
@@ -21,7 +22,7 @@ function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =
       onClick={() => onChange(!on)}
       className={cx("relative h-7 w-12 shrink-0 rounded-full transition disabled:opacity-50", on ? "bg-coral" : "bg-line")}
     >
-      <span className={cx("absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all", on ? "left-[22px]" : "left-0.5")} />
+      <span className={cx("absolute top-0.5 h-6 w-6 rounded-full bg-card shadow transition-all", on ? "left-[22px]" : "left-0.5")} />
     </button>
   );
 }
@@ -56,7 +57,7 @@ function DevicePush() {
     });
 
   return (
-    <div className="flex flex-col gap-3 rounded-3xl border border-line bg-white/70 p-4">
+    <div className="flex flex-col gap-3 rounded-3xl border border-line bg-card/70 p-4">
       <div className="flex items-start gap-3">
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-coral-soft text-coral">
           {state === "on" ? <Bell size={20} /> : state === "needs-home-screen" ? <Smartphone size={20} /> : <BellOff size={20} />}
@@ -98,6 +99,37 @@ function DevicePush() {
       )}
       {msg && <p className="text-sm font-semibold text-ink-soft">{msg}</p>}
     </div>
+  );
+}
+
+const THEMES: { id: ThemePref; label: string }[] = [
+  { id: "system", label: "Auto" },
+  { id: "light", label: "Light" },
+  { id: "dark", label: "Dark" },
+];
+
+function Appearance() {
+  const [pref, setPref] = useThemePref();
+  return (
+    <section className="flex items-center gap-3 rounded-3xl border border-line bg-paper px-5 py-4 shadow-soft">
+      <div className="min-w-0 flex-1">
+        <div className="font-display font-semibold">Appearance</div>
+        <div className="text-sm text-ink-soft">{pref === "system" ? "Follows your phone's setting" : "Just on this device"}</div>
+      </div>
+      <div role="radiogroup" aria-label="Theme" className="flex shrink-0 rounded-full border border-line bg-card p-1">
+        {THEMES.map((t) => (
+          <button
+            key={t.id}
+            role="radio"
+            aria-checked={pref === t.id}
+            onClick={() => setPref(t.id)}
+            className={cx("rounded-full px-3 py-1.5 text-sm font-bold transition", pref === t.id ? "bg-ink text-on-ink" : "text-ink-soft hover:text-ink")}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -154,6 +186,8 @@ export function SettingsPage({ onLogout }: { onLogout: () => void }) {
           </div>
         )}
       </section>
+
+      <Appearance />
 
       <PipMemorySection />
 

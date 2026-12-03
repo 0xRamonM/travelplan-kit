@@ -47,9 +47,9 @@ export function Button({ variant = "primary", size = "md", className, needsNet, 
         "inline-flex items-center justify-center gap-1.5 rounded-full font-bold transition active:scale-[0.97] disabled:opacity-50 disabled:pointer-events-none",
         size === "sm" ? "px-3 py-1.5 text-sm" : "px-4 py-2.5 text-[15px]",
         variant === "primary" && "bg-coral text-white shadow-soft hover:brightness-105",
-        variant === "soft" && "bg-white text-ink border border-line shadow-soft hover:bg-cream",
-        variant === "ghost" && "text-ink-soft hover:bg-white/70 hover:text-ink",
-        variant === "danger" && "text-[#c2410c] hover:bg-[#fff1ea]",
+        variant === "soft" && "bg-card text-ink border border-line shadow-soft hover:bg-cream",
+        variant === "ghost" && "text-ink-soft hover:bg-card/70 hover:text-ink",
+        variant === "danger" && "text-danger hover:bg-danger-soft",
         className,
       )}
     />
@@ -67,7 +67,7 @@ export function Field({ label, children, className, hint }: { label: string; chi
 }
 
 const inputCls =
-  "w-full min-w-0 rounded-2xl border border-line bg-white px-3.5 py-2.5 text-[15px] text-ink placeholder:text-ink-faint outline-none transition focus:border-coral focus:ring-4 focus:ring-coral/15";
+  "w-full min-w-0 rounded-2xl border border-line bg-card px-3.5 py-2.5 text-[15px] text-ink placeholder:text-ink-faint outline-none transition focus:border-coral focus:ring-4 focus:ring-coral/15";
 
 export const Input = (p: InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={cx(inputCls, p.className)} />;
 export const Select = (p: SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} className={cx(inputCls, "pr-8", p.className)} />;
@@ -136,8 +136,8 @@ export function TypeBadge({ type, className }: { type: ItemType; className?: str
 export function StatusChip({ status }: { status: ItemStatus }) {
   const style: Record<ItemStatus, string> = {
     idea: "border-dashed border-ink-faint text-ink-soft",
-    planned: "border-sun bg-[#fff7dc] text-[#7d6312]",
-    booked: "border-[#8fd3ae] bg-[#e7f8ee] text-[#276b4d]",
+    planned: "border-sun bg-warn-soft text-warn",
+    booked: "border-ok-line bg-ok-soft text-ok",
     cancelled: "border-line bg-cream text-ink-faint line-through",
   };
   return (
@@ -151,7 +151,7 @@ export function StatusChip({ status }: { status: ItemStatus }) {
 export function Avatar({ name, color, size = 26 }: { name: string; color: string; size?: number }) {
   return (
     <span
-      className="inline-flex shrink-0 items-center justify-center rounded-full font-display font-semibold text-ink ring-2 ring-white"
+      className="inline-flex shrink-0 items-center justify-center rounded-full font-display font-semibold text-pastel-ink ring-2 ring-card"
       style={{ background: color, width: size, height: size, fontSize: size * 0.45 }}
       title={name}
     >

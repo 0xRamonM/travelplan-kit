@@ -42,13 +42,13 @@ function DeadlineRow({ d, item, onOpen }: { d: Deadline; item: Item | undefined;
   const done = d.status === "done";
   const urgent = !done && days <= 1;
   return (
-    <li className={cx("flex items-center gap-3 rounded-2xl border bg-white/80 p-3", urgent ? "border-coral/50" : "border-line", done && "opacity-60")}>
+    <li className={cx("flex items-center gap-3 rounded-2xl border bg-card/80 p-3", urgent ? "border-coral/50" : "border-line", done && "opacity-60")}>
       <button onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 text-left">
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-cream text-lg">{DEADLINE_META[d.kind].emoji}</span>
         <span className="min-w-0">
           <span className={cx("line-clamp-2 break-words font-semibold", done && "line-through")}>{deadlineLabel(d)}</span>
           <span className="block truncate text-sm text-ink-soft">{item?.title ?? "Booking"}</span>
-          <span className={cx("block text-xs font-bold", urgent ? "text-[#c2410c]" : "text-ink-soft")}>
+          <span className={cx("block text-xs font-bold", urgent ? "text-danger" : "text-ink-soft")}>
             {fmtDate(d.dueLocal)}
             {timePart(d.dueLocal) && ` · ${timePart(d.dueLocal)}`} · {relDays(days)}
             {owner && item?.bookingPlatform && <span className="font-semibold text-ink-faint"> · {owner.name}'s {item.bookingPlatform}</span>}
@@ -61,7 +61,7 @@ function DeadlineRow({ d, item, onOpen }: { d: Deadline; item: Item | undefined;
         disabled={!online}
         className={cx(
           "grid h-9 w-9 disabled:opacity-40 shrink-0 place-items-center rounded-full border-2 transition",
-          done ? "border-[#8fd3ae] bg-[#e7f8ee] text-[#276b4d]" : "border-line text-transparent hover:border-coral hover:text-coral",
+          done ? "border-ok-line bg-ok-soft text-ok" : "border-line text-transparent hover:border-coral hover:text-coral",
         )}
         aria-label={done ? "Mark as not done" : "Mark as done"}
         title={done ? "Done (tap to undo)" : "Mark as done"}
@@ -176,7 +176,7 @@ export function AlertsTab() {
                       const doneBy = c.done[s.id] ?? [];
                       const notYet = s.opensOn && s.opensOn > today;
                       return (
-                        <li key={s.id} className="flex items-center gap-3 rounded-2xl bg-white/80 p-3">
+                        <li key={s.id} className="flex items-center gap-3 rounded-2xl bg-card/80 p-3">
                           <div className="min-w-0 flex-1">
                             <a href={s.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold hover:text-coral">
                               {s.label} <ExternalLink size={14} className="shrink-0 text-ink-faint" />
@@ -198,7 +198,7 @@ export function AlertsTab() {
                                   title={`${u.name}: ${ticked ? "done" : "not yet"}${mine ? " (tap to change)" : ""}`}
                                   className={cx(
                                     "relative grid h-8 w-8 place-items-center rounded-full border-2 font-display text-xs font-semibold transition",
-                                    ticked ? "border-[#8fd3ae]" : "border-dashed border-ink-faint opacity-60",
+                                    ticked ? "border-ok-line text-pastel-ink" : "border-dashed border-ink-faint opacity-60",
                                     mine && "hover:scale-105",
                                   )}
                                   style={{ background: ticked ? u.color : undefined }}
