@@ -65,9 +65,12 @@ export async function receiveEmail(event: ReceivedEvent): Promise<ReceiveResult>
     if (confirm) {
       user = confirm.user;
       from = confirm.account;
-      notice = confirm.code
-        ? `Gmail forwarding code: ${confirm.code}. Enter it in Gmail → Settings → Forwarding to finish setting up auto-forwarding for ${confirm.account}.`
-        : `Gmail sent a forwarding confirmation for ${confirm.account}. Open the email to confirm it.`;
+      notice = [
+        `Gmail wants to confirm auto-forwarding for ${confirm.account}.`,
+        confirm.link ? `Confirm it here: ${confirm.link}` : null,
+        confirm.code ? `Or enter code ${confirm.code} in Gmail → Settings → Forwarding.` : null,
+        !confirm.link && !confirm.code ? "Open the original email below to confirm it." : null,
+      ].filter(Boolean).join(" ");
     } else if (fwd?.ok) {
       user = fwd.user;
       from = fwd.account;

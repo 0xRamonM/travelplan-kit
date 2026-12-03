@@ -43,6 +43,22 @@ function asPreview(input: ItemInput): Item {
 const fmtReceived = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
+/** A notice with any Google confirmation link turned into a button. */
+function NoticeText({ text }: { text: string }) {
+  const link = text.match(/https:\/\/mail(?:-settings)?\.google\.com\/\S+/)?.[0];
+  const rest = link ? text.replace(`Confirm it here: ${link}`, "").replace(link, "") : text;
+  return (
+    <span className="flex flex-col items-start gap-2">
+      <span>{rest.trim()}</span>
+      {link && (
+        <a href={link} target="_blank" rel="noopener noreferrer" className="rounded-full bg-ink px-3 py-1.5 text-on-ink">
+          Confirm forwarding
+        </a>
+      )}
+    </span>
+  );
+}
+
 function OriginalEmail({ id }: { id: string }) {
   const [text, setText] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -130,7 +146,7 @@ function EmailCard({ email, onEdit, onOpenItem }: { email: InboxEmail; onEdit: (
       {email.status === "notice" && (
         <div className="flex items-start gap-2 rounded-2xl bg-warn-soft px-3 py-2.5 text-sm font-semibold text-ink">
           <KeyRound size={16} className="mt-0.5 shrink-0 text-warn" />
-          <span>{email.error}</span>
+          <NoticeText text={email.error ?? ""} />
         </div>
       )}
 
@@ -218,7 +234,7 @@ function AutoForwardHelp({ address }: { address?: string | null }) {
         <li>
           In Gmail, open Settings → <b>Forwarding and POP/IMAP</b> → <b>Add a forwarding address</b> and enter {to}.
         </li>
-        <li>Gmail's confirmation code shows up here in the Inbox within a minute. Enter it in Gmail.</li>
+        <li>Gmail's confirmation shows up here in the Inbox within a minute. Tap Confirm forwarding on it.</li>
         <li>
           Create a filter with <b>From</b> set to the sites you book with, for example{" "}
           <code className="break-all rounded bg-paper px-1 py-0.5 text-xs">{BOOKING_SENDERS}</code>

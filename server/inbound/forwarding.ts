@@ -61,14 +61,18 @@ export const GMAIL_CONFIRM_SENDER = "forwarding-noreply@google.com";
  * inbound address in Gmail settings. Returns the code and which of our users
  * asked for it, or null. Only trusted when Google's DKIM checks out.
  */
-export function gmailConfirmation<U>(email: ReceivedEmail, senders: Map<string, U>): { code: string | null; user: U; account: string } | null {
+export function gmailConfirmation<U>(
+  email: ReceivedEmail,
+  senders: Map<string, U>,
+): { code: string | null; link: string | null; user: U; account: string } | null {
   if (bareAddress(email.from) !== GMAIL_CONFIRM_SENDER || !authPassed(email.authentication)) return null;
   const haystack = `${email.subject ?? ""}\n${email.text ?? ""}`;
   for (const addr of haystack.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g) ?? []) {
     const user = senders.get(canonicalAddress(addr));
     if (user) {
       const code = email.subject?.match(/#(\d{6,})/)?.[1] ?? email.text?.match(/code:\s*(\d{6,})/i)?.[1] ?? null;
-      return { code, user, account: addr.toLowerCase() };
+      const link = `${email.text ?? ""} ${email.html ?? ""}`.match(/https:\/\/mail(?:-settings)?\.google\.com\/mail\/[^\s"'<>]+/)?.[0]?.replace(/&amp;/g, "&") ?? null;
+      return { code, link, user, account: addr.toLowerCase() };
     }
   }
   return null;

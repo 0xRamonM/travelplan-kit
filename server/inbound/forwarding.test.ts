@@ -52,7 +52,14 @@ test("surfaces Gmail's forwarding confirmation code for a known account", () => 
     from: "Gmail Team <forwarding-noreply@google.com>",
     subject: "(#123456789) Gmail Forwarding Confirmation - Receive Mail from sam.lee@gmail.com",
   }), senders);
-  assert.deepEqual(c, { code: "123456789", user: "sam", account: "sam.lee@gmail.com" });
+  assert.deepEqual(c, { code: "123456789", link: null, user: "sam", account: "sam.lee@gmail.com" });
+  const withLink = gmailConfirmation(email({
+    from: "forwarding-noreply@google.com",
+    subject: "Gmail Forwarding Confirmation - Receive Mail from sam.lee@gmail.com",
+    text: "To allow sam.lee@gmail.com to forward, click:\nhttps://mail-settings.google.com/mail/vf-%5Babc%5D-xyz\n",
+  }), senders);
+  assert.equal(withLink?.link, "https://mail-settings.google.com/mail/vf-%5Babc%5D-xyz");
+  assert.equal(withLink?.code, null);
 });
 
 test("ignores confirmations for strangers or failing DKIM", () => {
