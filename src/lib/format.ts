@@ -110,19 +110,13 @@ export function userName(users: User[] | undefined, id: string | null | undefine
   return users?.find((u) => u.id === id)?.name ?? null;
 }
 
-const isApple = () => /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
-
 /**
- * Map links that hand off to the maps app, so they work offline with its
- * downloaded maps. On Apple devices maps.apple.com opens Apple Maps directly;
- * the Google link opens the Google Maps app if it's installed.
+ * A Google Maps link. On phones it opens the Google Maps app if it's installed,
+ * so it works offline with downloaded maps.
  */
-export function mapsLinks(it: Item): { primary: string; google: string | null } | null {
+export function mapsLink(it: Item): string | null {
   const q = it.address || it.locationName;
-  if (!q) return null;
-  const google = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
-  if (isApple()) return { primary: `https://maps.apple.com/?q=${encodeURIComponent(q)}`, google };
-  return { primary: google, google: null };
+  return q ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}` : null;
 }
 
 export const browserTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;

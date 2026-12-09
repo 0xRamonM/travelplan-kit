@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Check, Copy, ExternalLink, MapPin, Pencil, Plus, Trash2, X } from "lucide-react";
 import { DEADLINE_KINDS, DEADLINE_META, TYPE_META, type DeadlineKind, type Item } from "../../shared/items.js";
 import { useBootstrap, useDeadlineActions, useDeadlines, useDeleteItem } from "../lib/api.js";
-import { durationText, fmtDate, fmtMoney, mapsLinks, userName, whenText } from "../lib/format.js";
+import { durationText, fmtDate, fmtMoney, mapsLink, userName, whenText } from "../lib/format.js";
 import { Avatar, Button, Input, Select, Sheet, StatusChip, TYPE_STYLE, TypeBadge, cx } from "./ui.js";
 import { ItemForm, type ItemDraft } from "./ItemForm.js";
 import { OFFLINE_HINT, useOnline } from "../lib/network.js";
@@ -64,7 +64,7 @@ export function ItemFacts({ item, compact }: { item: Item; compact?: boolean }) 
   const { data: boot } = useBootstrap();
   const meta = TYPE_META[item.type];
   const dur = durationText(item);
-  const maps = mapsLinks(item);
+  const maps = mapsLink(item);
   const filled = meta.details.filter((f) => item.details[f.key]);
 
   return (
@@ -84,16 +84,9 @@ export function ItemFacts({ item, compact }: { item: Item; compact?: boolean }) 
             {item.locationName && <div className="font-semibold text-ink">{item.locationName}</div>}
             {item.address && <div className="text-sm">{item.address}</div>}
             {!compact && maps && (
-              <span className="flex flex-wrap gap-x-3 text-sm font-bold">
-                <a href={maps.primary} target="_blank" rel="noreferrer" className="text-coral hover:underline">
-                  Open in Maps
-                </a>
-                {maps.google && (
-                  <a href={maps.google} target="_blank" rel="noreferrer" className="text-ink-soft hover:underline">
-                    Google Maps
-                  </a>
-                )}
-              </span>
+              <a href={maps} target="_blank" rel="noreferrer" className="text-sm font-bold text-coral hover:underline">
+                Open in Google Maps
+              </a>
             )}
           </div>
         </div>
