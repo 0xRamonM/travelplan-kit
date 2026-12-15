@@ -128,6 +128,8 @@ export async function purgeOldConversations(userId: string, keepId: string): Pro
   }
 }
 
+const withoutThinking = (blocks: ContentParam[]) => blocks.filter((b) => b.type !== "thinking" && b.type !== "redacted_thinking");
+
 async function loadHistory(conversationId: string): Promise<MessageParam[]> {
   const rows = await db
     .select()
@@ -139,7 +141,11 @@ async function loadHistory(conversationId: string): Promise<MessageParam[]> {
   const out: MessageParam[] = [];
   for (const r of rows) {
     const role = r.role as "user" | "assistant";
-    const content = r.content as ContentParam[];
+    // The model's private reasoning from earlier turns is signed against the instructions
+    // it ran with. Those change between turns (a saved memory, a new day), and the API then
+    // rejects the old blocks, so earlier turns are replayed without them.
+    const content = role === "assistant" ? withoutThinking(r.content as ContentParam[]) : (r.content as ContentParam[]);
+    if (!content.length) continue;
     const last = out[out.length - 1];
     if (last && last.role === role && role === "user") {
       last.content = [...(last.content as ContentParam[]), ...content];
@@ -201,6 +207,7 @@ export async function runChat(
   let tools = toolDefinitions();
   let jsonRetries = 0;
   let degraded = false;
+  let strippedThinking = false;
   // True once this turn has taken in text the travellers didn't write.
   let readOutsideText = files.length > 0;
 
@@ -226,9 +233,18 @@ export async function runChat(
     } catch (err) {
       // Safety net: if the API rejects the newer tools (memory, web fetch),
       // answer without them rather than failing every chat.
+      // A reasoning block the API won't accept any more: drop them all and ask again.
+      if (err instanceof Anthropic.BadRequestError && /thinking/i.test(err.message) && !strippedThinking) {
+        console.error("Pip: stale reasoning blocks rejected, retrying without them");
+        strippedThinking = true;
+        for (const m of messages) if (m.role === "assistant" && Array.isArray(m.content)) m.content = withoutThinking(m.content as ContentParam[]);
+        continue;
+      }
       if (err instanceof Anthropic.BadRequestError && !degraded) {
         console.error("Pip: request rejected, retrying without memory/web_fetch", err.message);
         degraded = true;
+        // Reasoning made with the full tool list no longer matches the shorter one.
+        for (const m of messages) if (m.role === "assistant" && Array.isArray(m.content)) m.content = withoutThinking(m.content as ContentParam[]);
         tools = tools.filter((t) => !("type" in t) || (t.type !== "memory_20250818" && t.type !== "web_fetch_20260209"));
         continue;
       }
