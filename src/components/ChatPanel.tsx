@@ -9,7 +9,47 @@ type ToolChip = { id: string; label: string; status: "running" | "done" | "error
 type Msg = { role: "user" | "assistant"; text: string; tools: ToolChip[]; files: string[]; error?: string };
 type Upload = { key: string; name: string; status: "uploading" | "ready" | "error"; error?: string; file?: { id: string; name: string; kind: "image" | "document" } };
 
-const ACCEPT = "image/jpeg,image/png,image/gif,image/webp,application/pdf,text/plain,text/csv,text/markdown,.txt,.csv,.md";
+const ACCEPT = "image/jpeg,image/png,image/gif,image/webp,image/heic,image/heif,application/pdf,text/plain,text/csv,text/markdown,.txt,.csv,.md";
+
+const MAX_UPLOAD_BYTES = 3.5 * 1024 * 1024;
+const SENDABLE_IMAGES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+
+/**
+ * Phone photos and screenshots are often bigger than the upload limit, or in a format
+ * (HEIC) Pip can't read. Those are redrawn as a JPEG no larger than 2200px. Anything
+ * else, and anything the browser can't decode, goes up unchanged.
+ */
+async function prepareImage(f: File): Promise<File> {
+  if (!f.type.startsWith("image/") || f.type === "image/gif") return f;
+  if (SENDABLE_IMAGES.includes(f.type) && f.size <= MAX_UPLOAD_BYTES) return f;
+  try {
+    const bitmap = await createImageBitmap(f);
+    const scale = Math.min(1, 2200 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return f;
+    // White behind transparent screenshots, which JPEG would otherwise turn black.
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", 0.85));
+    if (!blob) return f;
+    return new File([blob], f.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
+  } catch {
+    return f;
+  }
+}
+
+/** Pasted pictures all arrive as "image.png"; give each a name you can tell apart. */
+function pastedName(f: File, n: number): File {
+  if (!/^image\.[a-z]+$/i.test(f.name)) return f;
+  const time = new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }).replace(":", ".");
+  const ext = f.name.split(".").pop();
+  return new File([f], `Pasted image ${time}${n ? ` (${n + 1})` : ""}.${ext}`, { type: f.type });
+}
 
 // Tiny, safe markdown: paragraphs, bullet lists, **bold**, links.
 function inline(text: string): ReactNode[] {
@@ -84,13 +124,14 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
   const uploading = uploads.some((u) => u.status === "uploading");
   const ready = uploads.filter((u) => u.status === "ready" && u.file).map((u) => u.file!);
 
-  async function addFiles(list: FileList | null) {
-    for (const f of Array.from(list ?? [])) {
-      const key = `${f.name}-${f.size}-${Math.random()}`;
-      setUploads((u) => [...u, { key, name: f.name, status: "uploading" }]);
-      const body = new FormData();
-      body.append("file", f);
+  async function addFiles(list: FileList | File[] | null) {
+    for (const original of Array.from(list ?? [])) {
+      const key = `${original.name}-${original.size}-${Math.random()}`;
+      setUploads((u) => [...u, { key, name: original.name, status: "uploading" }]);
       try {
+        const f = await prepareImage(original);
+        const body = new FormData();
+        body.append("file", f);
         const res = await fetch("/api/chat/files", { method: "POST", body });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error ?? "Upload failed");
@@ -328,7 +369,7 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
             disabled={!online}
             className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-soft hover:bg-cream"
             aria-label="Attach files"
-            title="Attach images, PDFs or text files"
+            title="Attach images, PDFs or text files (you can also paste or drop them)"
           >
             <Paperclip size={20} />
           </button>
@@ -342,6 +383,16 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
                 e.preventDefault();
                 send(input);
               }
+            }}
+            onPaste={(e) => {
+              // A copied picture or file becomes an attachment; copied text pastes as usual.
+              const files = Array.from(e.clipboardData.items)
+                .filter((i) => i.kind === "file")
+                .map((i) => i.getAsFile())
+                .filter((f): f is File => !!f);
+              if (!files.length) return;
+              e.preventDefault();
+              addFiles(files.map(pastedName));
             }}
             placeholder={online ? "Ask Pip anything…" : "Offline"}
             disabled={!online}
