@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Check, Copy, ExternalLink, MapPin, Pencil, Plus, Trash2, X } from "lucide-react";
 import { DEADLINE_KINDS, DEADLINE_META, TYPE_META, type DeadlineKind, type Item } from "../../shared/items.js";
 import { useBootstrap, useDeadlineActions, useDeadlines, useDeleteItem } from "../lib/api.js";
-import { durationText, fmtDate, fmtMoney, mapsLink, userName, whenText } from "../lib/format.js";
+import { durationText, fmtDate, fmtMoney, mapsLink, userName, webHref, whenText } from "../lib/format.js";
 import { Avatar, Button, Input, Select, Sheet, StatusChip, TYPE_STYLE, TypeBadge, cx } from "./ui.js";
 import { ItemForm, type ItemDraft } from "./ItemForm.js";
 import { OFFLINE_HINT, useOnline } from "../lib/network.js";
@@ -119,9 +119,9 @@ export function ItemFacts({ item, compact }: { item: Item; compact?: boolean }) 
       {item.notes && (
         <p className={cx("whitespace-pre-wrap rounded-2xl bg-cream px-3 py-2 text-sm", compact && "line-clamp-3")}>{item.notes}</p>
       )}
-      {!compact && item.bookingUrl && (
+      {!compact && webHref(item.bookingUrl) && (
         <a
-          href={item.bookingUrl}
+          href={webHref(item.bookingUrl)!}
           target="_blank"
           rel="noreferrer"
           className="inline-flex items-center gap-1 text-sm font-bold text-coral hover:underline"

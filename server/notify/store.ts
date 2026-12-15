@@ -176,8 +176,11 @@ export async function savePushSubscription(userId: string, sub: z.infer<typeof p
     });
 }
 
-export async function deletePushSubscription(endpoint: string) {
-  await db.delete(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.endpoint, endpoint));
+/** Remove a device. With `userId`, only if it's that person's (the server passes none when the push service says it's gone). */
+export async function deletePushSubscription(endpoint: string, userId?: string) {
+  await db
+    .delete(schema.pushSubscriptions)
+    .where(and(eq(schema.pushSubscriptions.endpoint, endpoint), userId ? eq(schema.pushSubscriptions.userId, userId) : undefined));
 }
 
 export async function subscriptionsFor(userId: string) {

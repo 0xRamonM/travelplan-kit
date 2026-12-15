@@ -25,6 +25,23 @@ const tz = z.string().refine((v) => {
 }, "Unknown IANA time zone");
 const money = z.union([z.string(), z.number()]).transform((v) => String(v).trim());
 const nullable = <T extends z.ZodTypeAny>(s: T) => s.nullable().optional();
+/**
+ * A web link that's safe to put in an href: http(s) only, so a `javascript:` or `data:`
+ * address can never be stored and later clicked. "booking.com/abc" becomes https://booking.com/abc.
+ */
+const webUrl = z
+  .string()
+  .trim()
+  .max(1000)
+  .transform((v) => (v && !/^[a-z][a-z0-9+.-]*:/i.test(v) ? `https://${v}` : v))
+  .refine((v) => {
+    if (v === "") return true;
+    try {
+      return ["https:", "http:"].includes(new URL(v).protocol);
+    } catch {
+      return false;
+    }
+  }, "Use a web address starting with https://");
 
 export const itemInputSchema = z.object({
   type: z.enum(ITEM_TYPES),
@@ -39,9 +56,9 @@ export const itemInputSchema = z.object({
   locationName: nullable(z.string().max(300)),
   address: nullable(z.string().max(500)),
   confirmationCode: nullable(z.string().max(100)),
-  bookingUrl: nullable(z.string().max(1000)),
+  bookingUrl: nullable(webUrl),
   notes: nullable(z.string().max(10000)),
-  details: z.record(z.string(), z.string()).optional(),
+  details: z.record(z.string().max(60), z.string().max(2000)).optional(),
   costAmount: nullable(money.refine((v) => v === "" || !Number.isNaN(Number(v)), "Not a number")),
   costCurrency: nullable(z.string().length(3)),
   paidBy: nullable(z.string().uuid()),

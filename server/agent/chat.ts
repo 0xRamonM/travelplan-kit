@@ -1,7 +1,7 @@
 import Anthropic, { toFile } from "@anthropic-ai/sdk";
 import { countryName } from "../../shared/countries.js";
 import { z } from "zod";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import { db, schema } from "../db.js";
 import { getTrip, listUsers } from "../data.js";
 import type { SessionUser } from "../auth.js";
@@ -99,6 +99,35 @@ export async function newConversation(userId: string) {
   return created;
 }
 
+/**
+ * Drop a person's earlier conversations and the files uploaded in them. Only the
+ * latest conversation is ever shown or sent to the model, so the rest is just
+ * old personal data sitting in two places. Never throws.
+ */
+export async function purgeOldConversations(userId: string, keepId: string): Promise<void> {
+  try {
+    const old = await db
+      .select({ id: schema.chatConversations.id })
+      .from(schema.chatConversations)
+      .where(and(eq(schema.chatConversations.userId, userId), ne(schema.chatConversations.id, keepId)));
+    if (!old.length) return;
+    const ids = old.map((c) => c.id);
+    const rows = await db.select({ content: schema.chatMessages.content }).from(schema.chatMessages).where(inArray(schema.chatMessages.conversationId, ids));
+    const fileIds = new Set<string>();
+    for (const r of rows) {
+      for (const b of (Array.isArray(r.content) ? r.content : []) as { source?: { type?: string; file_id?: string } }[]) {
+        if (b?.source?.type === "file" && b.source.file_id) fileIds.add(b.source.file_id);
+      }
+    }
+    await db.delete(schema.chatConversations).where(inArray(schema.chatConversations.id, ids));
+    if (process.env.ANTHROPIC_API_KEY) {
+      await Promise.all([...fileIds].map((id) => anthropic().beta.files.delete(id).catch(() => {})));
+    }
+  } catch (err) {
+    console.error("could not purge old conversations:", err instanceof Error ? err.message : err);
+  }
+}
+
 async function loadHistory(conversationId: string): Promise<MessageParam[]> {
   const rows = await db
     .select()
@@ -172,6 +201,8 @@ export async function runChat(
   let tools = toolDefinitions();
   let jsonRetries = 0;
   let degraded = false;
+  // True once this turn has taken in text the travellers didn't write.
+  let readOutsideText = files.length > 0;
 
   for (let turn = 0; turn < MAX_TURNS; turn++) {
     const stream = anthropic().beta.messages.stream({
@@ -211,6 +242,7 @@ export async function runChat(
       return;
     }
 
+    if (message.content.some((b) => b.type === "server_tool_use")) readOutsideText = true;
     const toolUses = message.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
     if (message.stop_reason === "max_tokens" && toolUses.length > 0) {
       await emit({ type: "error", message: "That answer got too long. Try asking for less at once." });
@@ -233,7 +265,7 @@ export async function runChat(
       toolUses.map(async (tu) => {
         const label = toolLabel(tu.name, tu.input);
         await emit({ type: "tool", id: tu.id, name: tu.name, label, status: "running" });
-        const r = await runTool(tu.name, tu.input, { userId: user.id });
+        const r = await runTool(tu.name, tu.input, { userId: user.id, readOutsideText });
         await emit({ type: "tool", id: tu.id, name: tu.name, label, status: r.ok ? "done" : "error", mutates: r.mutates });
         return {
           type: "tool_result" as const,

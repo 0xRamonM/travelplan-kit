@@ -119,4 +119,15 @@ export function mapsLink(it: Item): string | null {
   return q ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}` : null;
 }
 
+/** The link if it's a plain web address, otherwise null (never `javascript:` and friends). */
+export function webHref(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
 export const browserTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;

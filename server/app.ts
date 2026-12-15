@@ -30,7 +30,8 @@ const validTz = (v: string) => {
 };
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
-import { login, logout, currentUser, requireUser, type AppEnv } from "./auth.js";
+import { bodyLimit } from "hono/body-limit";
+import { login, logout, logoutOthers, currentUser, requireUser, MAX_PASSWORD_CHARS, type AppEnv } from "./auth.js";
 import {
   createExpense,
   createItem,
@@ -56,6 +57,7 @@ import {
   conversationForUi,
   latestConversation,
   newConversation,
+  purgeOldConversations,
   runChat,
   uploadChatFile,
 } from "./agent/chat.js";
@@ -77,8 +79,35 @@ import {
 const app = new Hono<AppEnv>().basePath("/api");
 
 app.onError((err, c) => {
-  console.error(err);
+  // Message and stack only: database errors carry the query's values, which don't belong in logs.
+  console.error(`${c.req.method} ${c.req.path} failed:`, err instanceof Error ? (err.stack ?? err.message) : String(err));
   return c.json({ error: "Something went wrong" }, 500);
+});
+
+// Vercel caps request bodies at 4.5 MB; nothing here needs more.
+app.use("*", bodyLimit({ maxSize: 4.5 * 1024 * 1024, onError: (c) => c.json({ error: "Request too large" }, 413) }));
+
+app.use("*", async (c, next) => {
+  // The session cookie is SameSite=Lax, which already keeps other sites from sending it with
+  // a POST. This is a second lock: a browser request that changes data must come from this site.
+  // Resend's webhook and the cron call come from servers and carry neither header.
+  if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+    const origin = c.req.header("origin");
+    const site = c.req.header("sec-fetch-site");
+    let foreign = site === "cross-site";
+    if (origin) {
+      try {
+        foreign ||= new URL(origin).host !== (c.req.header("x-forwarded-host") ?? c.req.header("host"));
+      } catch {
+        foreign = true;
+      }
+    }
+    if (foreign) return c.json({ error: "forbidden" }, 403);
+  }
+  await next();
+  // Trip data must never sit in a shared or browser HTTP cache.
+  c.header("Cache-Control", "no-store");
+  c.header("X-Content-Type-Options", "nosniff");
 });
 
 const parse = async <S extends z.ZodTypeAny>(schema: S, body: unknown) => {
@@ -90,7 +119,7 @@ app.get("/health", (c) => c.json({ ok: true }));
 
 app.post("/auth/login", async (c) => {
   const body = await c.req.json().catch(() => ({}));
-  const r = await parse(z.object({ email: z.string().min(3), password: z.string().min(1) }), body);
+  const r = await parse(z.object({ email: z.string().min(3).max(320), password: z.string().min(1).max(MAX_PASSWORD_CHARS) }), body);
   if ("error" in r) return c.json({ error: "Email and password required" }, 400);
   const res = await login(c, r.data.email, r.data.password);
   if (!res.ok) {
@@ -150,11 +179,15 @@ app.post("/cron/tick", async (c) => {
     return c.json({ error: "unauthorized" }, 401);
   }
   const log = await tick();
-  return c.json({ ok: true, log });
+  // Counts only: the caller is a CI job, and its logs shouldn't hold names or plans.
+  return c.json({ ok: true, events: log.length });
 });
 
 // Everything below needs a session.
 app.use("*", requireUser);
+
+// Ends every other session of this person: a lost phone, a browser they forgot to sign out of.
+app.post("/auth/logout-others", async (c) => c.json({ ok: true, ended: await logoutOthers(c, c.get("user").id) }));
 
 app.get("/bootstrap", async (c) => {
   const [trip, users, me] = await Promise.all([
@@ -204,7 +237,7 @@ app.post("/push/subscribe", async (c) => {
 app.post("/push/unsubscribe", async (c) => {
   const r = await parse(z.object({ endpoint: z.string().url() }), await c.req.json());
   if ("error" in r) return c.json({ error: "Invalid" }, 400);
-  await deletePushSubscription(r.data.endpoint);
+  await deletePushSubscription(r.data.endpoint, c.get("user").id);
   return c.json({ ok: true });
 });
 
@@ -224,14 +257,14 @@ app.post("/deadlines", async (c) => {
   return c.json(await addDeadline(r.data, "manual"), 201);
 });
 
-app.patch("/deadlines/:id", async (c) => {
+app.patch("/deadlines/:id{[0-9a-fA-F-]{36}}", async (c) => {
   const r = await parse(z.object({ status: z.enum(["open", "done"]) }), await c.req.json());
   if ("error" in r) return c.json({ error: r.error }, 400);
   const d = await setDeadlineStatus(c.req.param("id"), r.data.status, c.get("user").id);
   return d ? c.json(d) : c.json({ error: "not found" }, 404);
 });
 
-app.delete("/deadlines/:id", async (c) =>
+app.delete("/deadlines/:id{[0-9a-fA-F-]{36}}", async (c) =>
   (await deleteDeadline(c.req.param("id"))) ? c.json({ ok: true }) : c.json({ error: "not found" }, 404),
 );
 
@@ -262,7 +295,7 @@ app.delete("/memories", async (c) => {
   return c.json(await listMemories());
 });
 
-app.post("/checklists/:id/steps/:stepId/toggle", async (c) => {
+app.post("/checklists/:id{[0-9a-fA-F-]{36}}/steps/:stepId/toggle", async (c) => {
   const cl = await toggleChecklistStep(c.req.param("id"), c.req.param("stepId"), c.get("user").id);
   return cl ? c.json(cl) : c.json({ error: "not found" }, 404);
 });
@@ -288,14 +321,14 @@ app.post("/items", async (c) => {
   return c.json(await createItem(r.data, c.get("user").id), 201);
 });
 
-app.patch("/items/:id", async (c) => {
+app.patch("/items/:id{[0-9a-fA-F-]{36}}", async (c) => {
   const r = await parse(itemPatchSchema, await c.req.json());
   if ("error" in r) return c.json({ error: r.error }, 400);
   const item = await updateItem(c.req.param("id"), r.data, c.get("user").id);
   return item ? c.json(item) : c.json({ error: "not found" }, 404);
 });
 
-app.delete("/items/:id", async (c) =>
+app.delete("/items/:id{[0-9a-fA-F-]{36}}", async (c) =>
   (await deleteItem(c.req.param("id"))) ? c.json({ ok: true }) : c.json({ error: "not found" }, 404),
 );
 
@@ -307,14 +340,14 @@ app.post("/expenses", async (c) => {
   return c.json(await createExpense(r.data, c.get("user").id), 201);
 });
 
-app.patch("/expenses/:id", async (c) => {
+app.patch("/expenses/:id{[0-9a-fA-F-]{36}}", async (c) => {
   const r = await parse(expenseInputSchema.partial(), await c.req.json());
   if ("error" in r) return c.json({ error: r.error }, 400);
   const e = await updateExpense(c.req.param("id"), r.data);
   return e ? c.json(e) : c.json({ error: "not found" }, 404);
 });
 
-app.delete("/expenses/:id", async (c) =>
+app.delete("/expenses/:id{[0-9a-fA-F-]{36}}", async (c) =>
   (await deleteExpense(c.req.param("id"))) ? c.json({ ok: true }) : c.json({ error: "not found" }, 404),
 );
 
@@ -325,7 +358,7 @@ app.get("/rates", async (c) => {
 
 app.get("/inbox", async (c) => c.json(await listInbox()));
 
-app.get("/inbox/:id/body", async (c) => {
+app.get("/inbox/:id{[0-9a-fA-F-]{36}}/body", async (c) => {
   const body = await getEmailBody(c.req.param("id"));
   if (!body) return c.json({ error: "not found" }, 404);
   // Plain text only; the email's HTML is never sent to the browser.
@@ -334,24 +367,24 @@ app.get("/inbox/:id/body", async (c) => {
 
 const proposalIndex = (v: string) => (/^\d{1,2}$/.test(v) ? Number(v) : -1);
 
-app.post("/inbox/:id/proposals/:index/approve", async (c) => {
+app.post("/inbox/:id{[0-9a-fA-F-]{36}}/proposals/:index{[0-9]{1,2}}/approve", async (c) => {
   const r = await parse(itemInputSchema, await c.req.json());
   if ("error" in r) return c.json({ error: r.error }, 400);
   const res = await approveProposal(c.req.param("id"), proposalIndex(c.req.param("index")), r.data, c.get("user").id);
   return "error" in res ? c.json({ error: res.error }, res.status) : c.json(res);
 });
 
-app.post("/inbox/:id/proposals/:index/remove", async (c) => {
+app.post("/inbox/:id{[0-9a-fA-F-]{36}}/proposals/:index{[0-9]{1,2}}/remove", async (c) => {
   const email = await removeProposal(c.req.param("id"), proposalIndex(c.req.param("index")));
   return email ? c.json(email) : c.json({ error: "not found" }, 404);
 });
 
-app.post("/inbox/:id/proposals/:index/dismiss", async (c) => {
+app.post("/inbox/:id{[0-9a-fA-F-]{36}}/proposals/:index{[0-9]{1,2}}/dismiss", async (c) => {
   const email = await dismissProposal(c.req.param("id"), proposalIndex(c.req.param("index")));
   return email ? c.json(email) : c.json({ error: "not found" }, 404);
 });
 
-app.post("/inbox/:id/retry", async (c) => {
+app.post("/inbox/:id{[0-9a-fA-F-]{36}}/retry", async (c) => {
   if (!process.env.ANTHROPIC_API_KEY) return c.json({ error: "ANTHROPIC_API_KEY is not set on the server" }, 500);
   const id = c.req.param("id");
   if (!(await markForRetry(id))) return c.json({ error: "Nothing to retry" }, 409);
@@ -359,7 +392,7 @@ app.post("/inbox/:id/retry", async (c) => {
   return c.json({ ok: true });
 });
 
-app.post("/inbox/:id/archive", async (c) =>
+app.post("/inbox/:id{[0-9a-fA-F-]{36}}/archive", async (c) =>
   (await archiveEmail(c.req.param("id"))) ? c.json({ ok: true }) : c.json({ error: "not found" }, 404),
 );
 
@@ -369,7 +402,9 @@ app.get("/chat", async (c) => {
 });
 
 app.post("/chat/new", async (c) => {
-  await newConversation(c.get("user").id);
+  const conv = await newConversation(c.get("user").id);
+  // Earlier chats are never shown again; don't keep them (or the files sent in them) around.
+  waitUntil(purgeOldConversations(c.get("user").id, conv.id));
   return c.json({ ok: true });
 });
 

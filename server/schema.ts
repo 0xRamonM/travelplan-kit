@@ -41,9 +41,11 @@ export const loginFailures = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     email: text("email").notNull(),
+    // Where the attempt came from, so one address can't hammer many logins
+    ip: text("ip"),
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("login_failures_email_at").on(t.email, t.at)],
+  (t) => [index("login_failures_email_at").on(t.email, t.at), index("login_failures_ip_at").on(t.ip, t.at)],
 );
 
 export const trips = pgTable("trips", {

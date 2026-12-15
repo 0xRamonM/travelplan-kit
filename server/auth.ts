@@ -1,6 +1,6 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
-import { and, eq, gt, lt, sql } from "drizzle-orm";
+import { and, eq, gt, lt, ne, sql } from "drizzle-orm";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import type { Context } from "hono";
@@ -14,7 +14,12 @@ export const SESSION_COOKIE = "tp_session";
 const SESSION_DAYS = 90;
 const RENEW_AFTER_MS = 86400000;
 const MAX_FAILURES = 8;
+// Per network address, across every email it tries.
+const MAX_FAILURES_PER_IP = 20;
+// Stop counting (and storing) once an address is clearly being flooded.
+const MAX_STORED_FAILURES = 2000;
 const FAILURE_WINDOW_MIN = 15;
+export const MAX_PASSWORD_CHARS = 256;
 
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
@@ -32,21 +37,38 @@ export async function verifyPassword(password: string, stored: string): Promise<
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
+// Checked when the email is unknown, so a wrong email takes as long as a wrong password.
+let dummyHash: Promise<string> | null = null;
+const dummy = () => (dummyHash ??= hashPassword(randomBytes(16).toString("hex")));
+
+/** The caller's address. Vercel sets these headers itself, so a client can't forge them there. */
+export function clientIp(c: Context): string | null {
+  const ip = c.req.header("x-real-ip") ?? c.req.header("x-forwarded-for")?.split(",")[0];
+  return ip?.trim().slice(0, 64) || null;
+}
+
 export type SessionUser = { id: string; email: string; name: string; color: string };
 
 export async function login(c: Context, emailRaw: string, password: string) {
-  const email = emailRaw.trim().toLowerCase();
+  const email = emailRaw.trim().toLowerCase().slice(0, 320);
+  const ip = clientIp(c);
   const since = new Date(Date.now() - FAILURE_WINDOW_MIN * 60000);
-  const [{ count }] = await db
-    .select({ count: sql<number>`count(*)::int` })
+  const [{ byEmail, byIp, total }] = await db
+    .select({
+      byEmail: sql<number>`count(*) filter (where ${schema.loginFailures.email} = ${email})::int`,
+      byIp: sql<number>`count(*) filter (where ${schema.loginFailures.ip} = ${ip ?? ""})::int`,
+      total: sql<number>`count(*)::int`,
+    })
     .from(schema.loginFailures)
-    .where(and(eq(schema.loginFailures.email, email), gt(schema.loginFailures.at, since)));
-  if (count >= MAX_FAILURES) return { ok: false as const, status: 429 as const };
+    .where(gt(schema.loginFailures.at, since));
+  if (byEmail >= MAX_FAILURES || byIp >= MAX_FAILURES_PER_IP) return { ok: false as const, status: 429 as const };
 
   const user = await db.query.users.findFirst({ where: eq(schema.users.email, email) });
-  const valid = user ? await verifyPassword(password, user.passwordHash) : false;
+  const valid = await verifyPassword(password, user?.passwordHash ?? (await dummy())) && !!user;
   if (!user || !valid) {
-    await db.insert(schema.loginFailures).values({ email });
+    // Old rows go on every failure, so the table can't be grown without limit.
+    await db.delete(schema.loginFailures).where(lt(schema.loginFailures.at, since));
+    if (total < MAX_STORED_FAILURES) await db.insert(schema.loginFailures).values({ email, ip });
     return { ok: false as const, status: 401 as const };
   }
 
@@ -64,7 +86,8 @@ export async function login(c: Context, emailRaw: string, password: string) {
 function setSessionCookie(c: Context, token: string, expiresAt: Date) {
   setCookie(c, SESSION_COOKIE, token, {
     httpOnly: true,
-    secure: new URL(c.req.url).protocol === "https:",
+    // Always on Vercel; locally only when served over https.
+    secure: !!process.env.VERCEL || new URL(c.req.url).protocol === "https:",
     sameSite: "Lax",
     path: "/",
     expires: expiresAt,
@@ -75,6 +98,16 @@ export async function logout(c: Context) {
   const token = getCookie(c, SESSION_COOKIE);
   if (token) await db.delete(schema.sessions).where(eq(schema.sessions.id, sha256(token)));
   deleteCookie(c, SESSION_COOKIE, { path: "/" });
+}
+
+/** Sign this person out on every other device (a lost phone, a shared computer). Returns how many sessions ended. */
+export async function logoutOthers(c: Context, userId: string): Promise<number> {
+  const token = getCookie(c, SESSION_COOKIE);
+  const rows = await db
+    .delete(schema.sessions)
+    .where(and(eq(schema.sessions.userId, userId), token ? ne(schema.sessions.id, sha256(token)) : undefined))
+    .returning({ id: schema.sessions.id });
+  return rows.length;
 }
 
 function toSessionUser(u: typeof schema.users.$inferSelect): SessionUser {

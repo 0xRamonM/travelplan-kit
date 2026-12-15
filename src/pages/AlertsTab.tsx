@@ -13,7 +13,7 @@ import {
   useNotifications,
   useToggleStep,
 } from "../lib/api.js";
-import { fmtDate } from "../lib/format.js";
+import { fmtDate, webHref } from "../lib/format.js";
 import { pushState, type PushState } from "../lib/push.js";
 import { useOnline } from "../lib/network.js";
 import { ItemSheet } from "../components/ItemDetails.js";
@@ -178,7 +178,7 @@ export function AlertsTab() {
                       return (
                         <li key={s.id} className="flex items-center gap-3 rounded-2xl bg-card/80 p-3">
                           <div className="min-w-0 flex-1">
-                            <a href={s.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold hover:text-coral">
+                            <a href={webHref(s.url) ?? undefined} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold hover:text-coral">
                               {s.label} <ExternalLink size={14} className="shrink-0 text-ink-faint" />
                             </a>
                             <div className="text-xs text-ink-soft">

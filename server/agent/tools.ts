@@ -20,7 +20,11 @@ import { addDeadline, deadlineInputSchema, listDeadlines, setDeadlineStatus } fr
 import { spendLines, summarize } from "../../shared/budget.js";
 import { ITEM_STATUSES, ITEM_TYPES, type Item } from "../../shared/items.js";
 
-type ToolCtx = { userId: string };
+type ToolCtx = {
+  userId: string;
+  /** This turn has read a web page or an attached file: text the travellers didn't write. */
+  readOutsideText?: boolean;
+};
 
 type ToolDef<S extends z.ZodTypeAny> = {
   name: string;
@@ -105,7 +109,14 @@ export const TOOLS = [
     schema: z.object({ id: z.string().uuid() }),
     mutates: true,
     label: () => "Deleting an item",
-    run: async ({ id }) => ({ deleted: await deleteItem(id) }),
+    run: async ({ id }, ctx) => {
+      // A page or document can carry text written to trick the model. Deleting is the one
+      // thing that can't be undone, so it never happens in a turn that read outside text.
+      if (ctx.readOutsideText) {
+        return { deleted: false, error: "Not deleted. This turn read a web page or an attachment, so ask the user to confirm in a new message which item to delete, then delete it." };
+      }
+      return { deleted: await deleteItem(id) };
+    },
   }),
   def({
     name: "list_deadlines",

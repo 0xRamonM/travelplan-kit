@@ -1,7 +1,7 @@
 // Offline support: the app shell and its hashed files are cached here; the
 // trip data itself lives in localStorage (React Query persistence).
-const CACHE = "travelplan-shell-v5";
-const STATIC = ["/apple-touch-icon.png", "/icon-192.png", "/favicon.png", "/manifest.webmanifest"];
+const CACHE = "travelplan-shell-v6";
+const STATIC = ["/theme-init.js", "/apple-touch-icon.png", "/icon-192.png", "/favicon.png", "/manifest.webmanifest"];
 
 // Hashed files the page needs, read from its HTML.
 const assetsIn = (html) => [...new Set([...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]))];

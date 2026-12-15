@@ -21,7 +21,8 @@
     "trip:set": "tsx --env-file-if-exists=.env scripts/trip-set.ts",
     "setup": "node scripts/setup.mjs",
     "leak:check": "node scripts/leak-guard.mjs",
-    "test": "tsx --test server/**/*.test.ts"
+    "test": "tsx --test server/**/*.test.ts",
+    "db:app-role": "tsx --env-file-if-exists=.env scripts/db-app-role.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.135.0",

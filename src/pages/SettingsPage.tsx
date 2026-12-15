@@ -133,6 +133,29 @@ function Appearance() {
   );
 }
 
+/** For a lost phone or a browser you forgot to sign out of. */
+function SignOutOthers() {
+  const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle");
+  const [ended, setEnded] = useState(0);
+  const run = async () => {
+    if (!confirm("Sign out everywhere else? This device stays signed in.")) return;
+    setState("busy");
+    try {
+      const r = await api<{ ended: number }>("/auth/logout-others", { method: "POST" });
+      setEnded(r.ended);
+      setState("done");
+    } catch {
+      setState("error");
+    }
+  };
+  if (state === "done") return <p className="text-sm text-ink-soft">{ended ? `Signed out of ${ended} other device${ended === 1 ? "" : "s"}.` : "No other devices were signed in."}</p>;
+  return (
+    <button onClick={run} disabled={state === "busy"} className="text-sm font-semibold text-ink-soft underline decoration-line hover:text-ink">
+      {state === "error" ? "Couldn't do that. Try again" : "Sign out of my other devices"}
+    </button>
+  );
+}
+
 export function SettingsPage({ onLogout }: { onLogout: () => void }) {
   const { data: boot } = useBootstrap();
   const saveMe = useSaveMe();
@@ -192,9 +215,12 @@ export function SettingsPage({ onLogout }: { onLogout: () => void }) {
       <PipMemorySection />
 
       {!tripOpen && (
-        <Button variant="ghost" className="self-center" onClick={onLogout}>
-          Sign out
-        </Button>
+        <div className="flex flex-col items-center gap-1">
+          <Button variant="ghost" onClick={onLogout}>
+            Sign out
+          </Button>
+          <SignOutOthers />
+        </div>
       )}
     </div>
   );

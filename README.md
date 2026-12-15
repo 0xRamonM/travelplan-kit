@@ -84,6 +84,17 @@ npm run dev                 # web on :5173, API on :8787
 
 Schema change: edit `server/schema.ts`, then run `npm run db:generate` and commit the new file in `drizzle/`. Migrations run automatically on each Vercel deploy.
 
+## Security
+
+The app holds travel plans, so it's built to be closed by default:
+
+- **Sign-in:** passwords are hashed with scrypt; sessions are random tokens stored hashed, in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie. Wrong passwords are limited per email (8 per 15 minutes) and per network address (20 per 15 minutes). **Settings → Sign out of my other devices** ends every other session (a lost phone).
+- **API:** everything except sign-in, the Resend webhook (signed) and the cron call (bearer secret) needs a session. Requests that change data must come from the app's own origin. Responses are `no-store`. Record ids must be UUIDs; links saved on items must be `http(s)`.
+- **Browser:** `vercel.json` sends a strict Content-Security-Policy (no inline or third-party scripts), forbids framing, and tells search engines to stay away.
+- **Database:** connections verify the server's TLS certificate. Only production builds run migrations. Optionally, `npm run db:app-role` creates a login that can only read and write rows; put its URL in `APP_DATABASE_URL` so the running app never holds the owner's rights.
+- **Pip:** emails are read by a model with no tools. In chat, Pip can't delete an item in the same turn it read a web page or an attachment, and starting a new chat removes earlier chats and their uploaded files.
+- **Deployments:** keep Vercel's Deployment Protection on (the default) so preview and per-deployment URLs need a Vercel login, and turn on two-step sign-in for GitHub, Vercel, your database host, Resend and Anthropic: those accounts are the real keys to the data.
+
 ## Booking emails (Resend Inbound)
 
 You forward a confirmation to e.g. `trips@in.yourdomain.com`. Resend receives it and POSTs an `email.received` event to `/api/inbound/resend`. The webhook:
