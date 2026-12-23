@@ -57,6 +57,13 @@
       "when": 1797347120785,
       "tag": "0007_login_failure_ip",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798058497579,
+      "tag": "0008_smiling_skrulls",
+      "breakpoints": true
     }
   ]
 }

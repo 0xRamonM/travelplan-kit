@@ -61,6 +61,7 @@ import {
   runChat,
   uploadChatFile,
 } from "./agent/chat.js";
+import { documentRoutes } from "./documents.js";
 import { waitUntil } from "@vercel/functions";
 import { bareAddress, verifyWebhook, type ReceivedEvent } from "./inbound/resend.js";
 import { htmlToText } from "./inbound/extract.js";
@@ -350,6 +351,8 @@ app.patch("/expenses/:id{[0-9a-fA-F-]{36}}", async (c) => {
 app.delete("/expenses/:id{[0-9a-fA-F-]{36}}", async (c) =>
   (await deleteExpense(c.req.param("id"))) ? c.json({ ok: true }) : c.json({ error: "not found" }, 404),
 );
+
+app.route("/documents", documentRoutes);
 
 app.get("/rates", async (c) => {
   const trip = await getTrip();

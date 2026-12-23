@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Inbox, Lightbulb, PanelLeftClose, PanelLeftOpen, PiggyBank, Settings2 } from "lucide-react";
+import { CalendarDays, FolderLock, Inbox, Lightbulb, PanelLeftClose, PanelLeftOpen, PiggyBank, Settings2 } from "lucide-react";
 import { api, useBootstrap, useChecklists, useDeadlines, useItems, useNotifications, useSaveMe, type Bootstrap } from "./lib/api.js";
 import { useOnline } from "./lib/network.js";
 import { fmtDate } from "./lib/format.js";
@@ -10,16 +10,19 @@ import { CalendarPage } from "./pages/CalendarPage.js";
 import { IdeasPage } from "./pages/IdeasPage.js";
 import { BudgetPage } from "./pages/BudgetPage.js";
 import { InboxPage } from "./pages/InboxPage.js";
+import { DocumentsPage } from "./pages/DocumentsPage.js";
+import { eraseLocal, loadDocuments, syncDocuments } from "./lib/vault.js";
 import { ChatPanel } from "./components/ChatPanel.js";
 import { SettingsPage } from "./pages/SettingsPage.js";
 import { ForwardAddress } from "./components/ForwardAddress.js";
 import { Avatar, Sheet, cx } from "./components/ui.js";
 
-type Tab = "calendar" | "ideas" | "budget" | "inbox" | "settings";
+type Tab = "calendar" | "ideas" | "budget" | "documents" | "inbox" | "settings";
 const TABS: { id: Tab; label: string; icon: typeof CalendarDays }[] = [
   { id: "calendar", label: "Calendar", icon: CalendarDays },
   { id: "ideas", label: "Ideas", icon: Lightbulb },
   { id: "budget", label: "Budget", icon: PiggyBank },
+  { id: "documents", label: "Documents", icon: FolderLock },
   { id: "inbox", label: "Inbox", icon: Inbox },
 ];
 
@@ -101,7 +104,17 @@ function Shell() {
   const [chatOpen, setChatOpen] = useState(false);
   // Budget is a desktop page. Phones (either orientation) fall back to the calendar.
   const narrow = useMediaQuery("(max-width: 639px), (pointer: coarse) and (max-height: 500px)");
-  const tabs = narrow ? TABS.filter((t) => t.id !== "budget") : TABS;
+  // Documents live under the calendar on a phone, so they don't need a tab there.
+  const tabs = narrow ? TABS.filter((t) => t.id !== "budget" && t.id !== "documents") : TABS;
+  // Keep this device's encrypted copies current, so they're here when the signal isn't.
+  useEffect(() => {
+    void loadDocuments();
+    if (!online) return;
+    void syncDocuments();
+    const onVisible = () => document.visibilityState === "visible" && void syncDocuments();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [online]);
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem(SIDEBAR_KEY) === "1";
@@ -134,6 +147,7 @@ function Shell() {
   const logout = async () => {
     await api("/auth/logout", { method: "POST" }).catch(() => {});
     qc.clear();
+    await eraseLocal();
     try {
       localStorage.removeItem("travelplan-cache");
     } catch {
@@ -231,6 +245,7 @@ function Shell() {
           {tab === "calendar" && <CalendarPage />}
           {tab === "ideas" && <IdeasPage />}
           {tab === "budget" && (narrow ? <CalendarPage /> : <BudgetPage />)}
+          {tab === "documents" && <DocumentsPage onBack={() => go("calendar")} />}
           {tab === "inbox" && <InboxPage />}
           {tab === "settings" && <SettingsPage onLogout={logout} />}
         </main>
@@ -257,7 +272,10 @@ function Shell() {
                 setChatOpen(false);
                 go(t.id);
               }}
-              className={cx("relative flex flex-col items-center justify-center gap-0.5 text-xs font-bold", tab === t.id ? "text-coral" : "text-ink-soft")}
+              className={cx(
+                "relative flex flex-col items-center justify-center gap-0.5 text-xs font-bold",
+                tab === t.id || (tab === "documents" && t.id === "calendar") ? "text-coral" : "text-ink-soft",
+              )}
             >
               <t.icon size={22} />
               {t.id === "inbox" && <CountBadge n={toReview} className="absolute top-1 left-1/2 ml-1.5" />}
@@ -290,7 +308,11 @@ export function App() {
   });
 
   useEffect(() => {
-    const onUnauthorized = () => qc.setQueryData(["me"], null);
+    // Signed out from another device (a lost phone): its document copies go too.
+    const onUnauthorized = () => {
+      qc.setQueryData(["me"], null);
+      void eraseLocal();
+    };
     window.addEventListener("tp:unauthorized", onUnauthorized);
     return () => window.removeEventListener("tp:unauthorized", onUnauthorized);
   }, [qc]);

@@ -7,6 +7,7 @@ A shared trip planner for you and your travel partner(s), built for a long trip 
 - **Pip**, a Claude-powered travel buddy that reads and edits the itinerary, reads attachments you drop in and searches the web.
 - **Forward booking emails** and they land on the calendar by themselves, with cancellation and payment deadlines pulled out.
 - **Reminders** as push notifications at 9:00 on each phone: deadlines, flight check-in, nights with no place to stay, and entry/visa checklists before each new country.
+- **Documents:** passports, insurance and visas, encrypted on the phone before upload and readable with no signal.
 - **Works offline** (read-only) once loaded, and installs as a home-screen app.
 
 Only the people you create accounts for can sign in; there's no public sign-up.
@@ -95,6 +96,20 @@ The app holds travel plans, so it's built to be closed by default:
 - **Pip:** emails are read by a model with no tools. In chat, Pip can't delete an item in the same turn it read a web page or an attachment, and starting a new chat removes earlier chats and their uploaded files.
 - **Deployments:** keep Vercel's Deployment Protection on (the default) so preview and per-deployment URLs need a Vercel login, and turn on two-step sign-in for GitHub, Vercel, your database host, Resend and Anthropic: those accounts are the real keys to the data.
 
+## Documents
+
+Photos and PDFs (up to 20 MB each, 200 MB in total) under the calendar on a phone, or in the sidebar on a computer. They're end-to-end encrypted: `src/lib/vault-crypto.ts` has the cryptography, `src/lib/vault.ts` the storage and sync, `server/documents.ts` the API.
+
+- **Encryption:** a random vault key encrypts every file, name and note with AES-256-GCM in the browser. The vault key is itself encrypted with a passphrase (PBKDF2-SHA256, 1,000,000 rounds) that all travellers share and the server never sees. The database holds only sealed bytes, sizes, dates and who uploaded.
+- **Offline:** each signed-in device keeps the sealed files in IndexedDB and decrypts them in memory when opened. Adding, editing and deleting need a connection. Signing out, or being signed out from another device, erases them the next time the app is online.
+- **Face ID or fingerprint:** optional per device, through a passkey with the WebAuthn PRF extension (iOS 18+, recent Chrome and Safari). It unlocks offline too.
+- **Changes need an unlocked vault:** the server asks for a proof derived from the vault key, so a stolen session can't add, alter or delete documents.
+- **Locks** after 2 minutes in the background or 10 idle.
+- **Lost passphrase:** nobody can recover the files. "Lost the passphrase?" deletes them all, after asking for the login password.
+- **What it can't protect against:** someone who takes over your Vercel or GitHub account could ship altered app code that captures the passphrase. Keep two-step sign-in on for both. Keep the originals somewhere else as well.
+
+Pip has no access to documents.
+
 ## Booking emails (Resend Inbound)
 
 You forward a confirmation to e.g. `trips@in.yourdomain.com`. Resend receives it and POSTs an `email.received` event to `/api/inbound/resend`. The webhook:
@@ -165,6 +180,7 @@ public/sw.js            service worker: app shell cache + push
 api/index.ts            Vercel Function entry → server/app.ts (Hono)
 server/agent/           Pip: system prompt, tools, streaming chat
 server/inbound/         Resend webhook, email → bookings extraction, inbox
+server/documents.ts     encrypted documents (stores sealed bytes only)
 server/notify/          reminder engine, entry checklists, Web Push
 server/schema.ts        Drizzle schema (migrations in drizzle/)
 shared/                 types and helpers used by both sides
@@ -175,7 +191,7 @@ scripts/                setup, accounts, trip, migrations, seeds, leak guard
 
 For first-time setup, follow [`SETUP.md`](SETUP.md). For changes later on:
 
-- Check your work with `npm run typecheck` and `npm run build`.
+- Check your work with `npm run typecheck`, `npm test` and `npm run build`.
 - Imports in `server/` and `shared/` use `.js` extensions (NodeNext).
 - Personal details (names, emails, trip, destinations, passport) live only in the database and env vars, never in code. Keep it that way: `npm run leak:check` scans for secrets, and for personal terms listed in a gitignored `.leak-denylist`.
 - For one-off database changes, write a script in `scripts/`, run it with `tsx --env-file=.env`, then delete it.

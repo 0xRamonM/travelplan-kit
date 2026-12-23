@@ -14,6 +14,7 @@ import { fmtDate, guessTz, toCalendarEvent, whenText } from "../lib/format.js";
 import { ItemFacts, ItemSheet } from "../components/ItemDetails.js";
 import type { ItemDraft } from "../components/ItemForm.js";
 import { Button, Sheet, TYPE_STYLE, cx } from "../components/ui.js";
+import { DocumentsCard } from "../components/DocumentsCard.js";
 import { ForwardAddress } from "../components/ForwardAddress.js";
 import { OFFLINE_HINT, useOnline } from "../lib/network.js";
 
@@ -294,6 +295,7 @@ export function CalendarPage() {
         />
       </div>
 
+      <DocumentsCard className="sm:hidden" />
       <ForwardAddress className="mb-12 sm:hidden" />
 
       {hover && (

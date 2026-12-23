@@ -1,5 +1,7 @@
 import {
   bigserial,
+  customType,
+  primaryKey,
   integer,
   unique,
   boolean,
@@ -269,3 +271,50 @@ export const pipMemories = pgTable("pip_memories", {
   updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
+
+// Documents (passports, insurance). Everything here is encrypted on the phone before it is
+// sent (src/lib/vault.ts): the server never sees the passphrase, the key, a name or a page.
+export const documentVault = pgTable("document_vault", {
+  id: uuid("id").primaryKey(),
+  // Always 1, and unique: there is one vault per trip app
+  singleton: integer("singleton").notNull().default(1).unique(),
+  // The vault key, encrypted with a key derived from the passphrase
+  salt: text("salt").notNull(),
+  iterations: integer("iterations").notNull(),
+  wrappedKey: text("wrapped_key").notNull(),
+  // sha256 of a value only someone who unlocked the vault can compute; needed for every change
+  proofHash: text("proof_hash").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const documents = pgTable("documents", {
+  id: uuid("id").primaryKey(),
+  vaultId: uuid("vault_id")
+    .notNull()
+    .references(() => documentVault.id, { onDelete: "cascade" }),
+  // Encrypted JSON: title, kind, whose it is, note, file name and type
+  meta: text("meta").notNull(),
+  // Encrypted file size in bytes, and how many parts it was uploaded in
+  size: integer("size").notNull(),
+  parts: integer("parts").notNull(),
+  // False until every part has arrived
+  ready: boolean("ready").notNull().default(false),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const documentParts = pgTable(
+  "document_parts",
+  {
+    documentId: uuid("document_id")
+      .notNull()
+      .references(() => documents.id, { onDelete: "cascade" }),
+    part: integer("part").notNull(),
+    data: bytea("data").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.documentId, t.part] })],
+);

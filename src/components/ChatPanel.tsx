@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, FileText, Loader2, Paperclip, RotateCcw, X } from "lucide-react";
+import { toJpeg } from "../lib/images.js";
 import { api } from "../lib/api.js";
 import { useOnline } from "../lib/network.js";
 import { cx } from "./ui.js";
@@ -22,25 +23,7 @@ const SENDABLE_IMAGES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
 async function prepareImage(f: File): Promise<File> {
   if (!f.type.startsWith("image/") || f.type === "image/gif") return f;
   if (SENDABLE_IMAGES.includes(f.type) && f.size <= MAX_UPLOAD_BYTES) return f;
-  try {
-    const bitmap = await createImageBitmap(f);
-    const scale = Math.min(1, 2200 / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return f;
-    // White behind transparent screenshots, which JPEG would otherwise turn black.
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", 0.85));
-    if (!blob) return f;
-    return new File([blob], f.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
-  } catch {
-    return f;
-  }
+  return (await toJpeg(f, 2200, 0.85)) ?? f;
 }
 
 /** Pasted pictures all arrive as "image.png"; give each a name you can tell apart. */

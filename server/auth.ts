@@ -49,7 +49,8 @@ export function clientIp(c: Context): string | null {
 
 export type SessionUser = { id: string; email: string; name: string; color: string };
 
-export async function login(c: Context, emailRaw: string, password: string) {
+/** Check an email and password, counting failures per email and per address. */
+async function checkCredentials(c: Context, emailRaw: string, password: string) {
   const email = emailRaw.trim().toLowerCase().slice(0, 320);
   const ip = clientIp(c);
   const since = new Date(Date.now() - FAILURE_WINDOW_MIN * 60000);
@@ -71,13 +72,26 @@ export async function login(c: Context, emailRaw: string, password: string) {
     if (total < MAX_STORED_FAILURES) await db.insert(schema.loginFailures).values({ email, ip });
     return { ok: false as const, status: 401 as const };
   }
+  await db.delete(schema.loginFailures).where(lt(schema.loginFailures.at, since));
+  return { ok: true as const, user };
+}
+
+/** Ask a signed-in person for their password again before something that can't be undone. */
+export async function confirmPassword(c: Context, user: SessionUser, password: string) {
+  const res = await checkCredentials(c, user.email, password);
+  return res.ok ? { ok: true as const } : res;
+}
+
+export async function login(c: Context, emailRaw: string, password: string) {
+  const res = await checkCredentials(c, emailRaw, password);
+  if (!res.ok) return res;
+  const { user } = res;
 
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 86400000);
   await db.insert(schema.sessions).values({ id: sha256(token), userId: user.id, expiresAt });
   // Opportunistic cleanup; there are only two of us so this stays tiny.
   await db.delete(schema.sessions).where(lt(schema.sessions.expiresAt, new Date()));
-  await db.delete(schema.loginFailures).where(lt(schema.loginFailures.at, since));
 
   setSessionCookie(c, token, expiresAt);
   return { ok: true as const, user: toSessionUser(user) };

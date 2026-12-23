@@ -1,31 +1,48 @@
 // Offline support: the app shell and its hashed files are cached here; the
-// trip data itself lives in localStorage (React Query persistence).
-const CACHE = "travelplan-shell-v6";
+// trip data itself lives in localStorage (React Query persistence), and
+// documents in IndexedDB, encrypted (src/lib/vault.ts).
+const CACHE = "travelplan-shell-v7";
 const STATIC = ["/theme-init.js", "/apple-touch-icon.png", "/icon-192.png", "/favicon.png", "/manifest.webmanifest"];
 
 // Hashed files the page needs, read from its HTML.
 const assetsIn = (html) => [...new Set([...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]))];
 
-/** Store a fresh copy of the page, fetch its files if missing, drop files from older builds. */
+/** Every file of the current build, including ones loaded later (the PDF reader). null if unknown. */
+async function builtFiles() {
+  try {
+    const list = await (await fetch("/offline-files.json", { cache: "no-store" })).json();
+    return Array.isArray(list) ? list : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Store a fresh copy of the page, fetch the build's files if missing, drop files from older builds. */
 async function refreshShell(response) {
   const cache = await caches.open(CACHE);
   const html = await response.clone().text();
   await cache.put("/", response);
-  const wanted = assetsIn(html);
-  await Promise.all(
-    wanted.map(async (path) => {
-      if (await cache.match(path, { ignoreVary: true })) return;
-      try {
-        const r = await fetch(path);
-        if (r.ok) await cache.put(path, r);
-      } catch {
-        /* next time */
-      }
-    }),
-  );
+  const store = async (path) => {
+    if (await cache.match(path, { ignoreVary: true })) return;
+    try {
+      const r = await fetch(path);
+      // A missing file comes back as the app's page; never keep that under a file's name.
+      if (r.ok && !(r.headers.get("content-type") || "").includes("text/html")) await cache.put(path, r);
+    } catch {
+      /* next time */
+    }
+  };
+  // What the page needs to start comes first, then the rest a few at a time.
+  const first = assetsIn(html);
+  await Promise.all(first.map(store));
+  const all = await builtFiles();
+  // Unknown list, or a deploy landed in between: leave the older files alone.
+  if (!all || !first.every((path) => all.includes(path))) return;
+  for (let i = 0; i < all.length; i += 8) await Promise.all(all.slice(i, i + 8).map(store));
+  const wanted = new Set(all);
   for (const req of await cache.keys()) {
     const path = new URL(req.url).pathname;
-    if (path.startsWith("/assets/") && !wanted.includes(path)) await cache.delete(req);
+    if (path.startsWith("/assets/") && !wanted.has(path)) await cache.delete(req);
   }
 }
 
