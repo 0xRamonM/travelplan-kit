@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bell, BellOff, ChevronDown, Smartphone } from "lucide-react";
+import { Bell, BellOff, ChevronDown, ScanFace, Smartphone } from "lucide-react";
 import { NOTIFY_CATEGORIES } from "../../shared/items.js";
 import { api, useBootstrap, useSaveMe } from "../lib/api.js";
 import { disablePush, enablePush, pushState, type PushState } from "../lib/push.js";
@@ -211,6 +211,14 @@ export function SettingsPage({ onLogout }: { onLogout: () => void }) {
       </section>
 
       <Appearance />
+
+      <a href="#faceid-test" className="flex items-center gap-3 rounded-3xl border border-line bg-paper px-5 py-4 shadow-soft">
+        <span className="min-w-0 flex-1">
+          <span className="block font-display font-semibold">Face ID test</span>
+          <span className="block text-sm text-ink-soft">Checks this phone before the app lock is built</span>
+        </span>
+        <ScanFace size={20} className="text-ink-soft" />
+      </a>
 
       <PipMemorySection />
 

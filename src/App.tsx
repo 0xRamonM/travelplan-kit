@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, FolderLock, Inbox, Lightbulb, PanelLeftClose, PanelLeftOpen, PiggyBank, Settings2 } from "lucide-react";
 import { api, useBootstrap, useChecklists, useDeadlines, useItems, useNotifications, useSaveMe, type Bootstrap } from "./lib/api.js";
@@ -17,7 +17,9 @@ import { SettingsPage } from "./pages/SettingsPage.js";
 import { ForwardAddress } from "./components/ForwardAddress.js";
 import { Avatar, Sheet, cx } from "./components/ui.js";
 
-type Tab = "calendar" | "ideas" | "budget" | "documents" | "inbox" | "settings";
+const FaceIdTestPage = lazy(() => import("./pages/FaceIdTestPage.js"));
+
+type Tab = "calendar" | "ideas" | "budget" | "documents" | "inbox" | "settings" | "faceid-test";
 const TABS: { id: Tab; label: string; icon: typeof CalendarDays }[] = [
   { id: "calendar", label: "Calendar", icon: CalendarDays },
   { id: "ideas", label: "Ideas", icon: Lightbulb },
@@ -37,7 +39,7 @@ function CountBadge({ n, className }: { n: number; className?: string }) {
 
 const tabFromHash = (): Tab => {
   const h = window.location.hash.replace("#", "");
-  return h === "settings" || TABS.some((t) => t.id === h) ? (h as Tab) : "calendar";
+  return h === "settings" || h === "faceid-test" || TABS.some((t) => t.id === h) ? (h as Tab) : "calendar";
 };
 
 function Countdown({ trip }: { trip: Bootstrap["trip"] }) {
@@ -247,6 +249,11 @@ function Shell() {
           {tab === "budget" && (narrow ? <CalendarPage /> : <BudgetPage />)}
           {tab === "documents" && <DocumentsPage onBack={() => go("calendar")} />}
           {tab === "inbox" && <InboxPage />}
+          {tab === "faceid-test" && (
+            <Suspense fallback={null}>
+              <FaceIdTestPage onBack={() => go("settings")} />
+            </Suspense>
+          )}
           {tab === "settings" && <SettingsPage onLogout={logout} />}
         </main>
       </div>
