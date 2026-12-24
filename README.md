@@ -8,7 +8,8 @@ A shared trip planner for you and your travel partner(s), built for a long trip 
 - **Forward booking emails** and they land on the calendar by themselves, with cancellation and payment deadlines pulled out.
 - **Reminders** as push notifications at 9:00 on each phone: deadlines, flight check-in, nights with no place to stay, and entry/visa checklists before each new country.
 - **Documents:** passports, insurance and visas, encrypted on the phone before upload and readable with no signal.
-- **Works offline** (read-only) once loaded, and installs as a home-screen app.
+- **Locked with Face ID** or a fingerprint, with an account each.
+- **Works offline** (read-only): the whole trip is kept on the phone, encrypted. Installs as a home-screen app.
 
 Only the people you create accounts for can sign in; there's no public sign-up.
 
@@ -89,24 +90,35 @@ Schema change: edit `server/schema.ts`, then run `npm run db:generate` and commi
 
 The app holds travel plans, so it's built to be closed by default:
 
-- **Sign-in:** passwords are hashed with scrypt; sessions are random tokens stored hashed, in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie. Wrong passwords are limited per email (8 per 15 minutes) and per network address (20 per 15 minutes). **Settings → Sign out of my other devices** ends every other session (a lost phone).
-- **API:** everything except sign-in, the Resend webhook (signed) and the cron call (bearer secret) needs a session. Requests that change data must come from the app's own origin. Responses are `no-store`. Record ids must be UUIDs; links saved on items must be `http(s)`.
+- **Sign-in:** passwords are hashed with scrypt; sessions are random tokens stored hashed, in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie. Wrong passwords are limited per email (8 per 15 minutes) and per network address (20 per 15 minutes). Accounts with Face ID are locked again after 2 minutes away (see below). **Settings → Sign out of my other devices** ends every other session (a lost phone).
+- **API:** everything except sign-in, unlocking, the Resend webhook (signed) and the cron call (bearer secret) needs an unlocked session. Requests that change data must come from the app's own origin. Responses are `no-store`. Record ids must be UUIDs; links saved on items must be `http(s)`.
 - **Browser:** `vercel.json` sends a strict Content-Security-Policy (no inline or third-party scripts), forbids framing, and tells search engines to stay away.
 - **Database:** connections verify the server's TLS certificate. Only production builds run migrations. Optionally, `npm run db:app-role` creates a login that can only read and write rows; put its URL in `APP_DATABASE_URL` so the running app never holds the owner's rights.
 - **Pip:** emails are read by a model with no tools. In chat, Pip can't delete an item in the same turn it read a web page or an attachment, and starting a new chat removes earlier chats and their uploaded files.
 - **Deployments:** keep Vercel's Deployment Protection on (the default) so preview and per-deployment URLs need a Vercel login, and turn on two-step sign-in for GitHub, Vercel, your database host, Resend and Anthropic: those accounts are the real keys to the data.
 
+## Face ID and offline use
+
+Each traveller has their own account and their own passkey (Face ID, Touch ID or a fingerprint; no Apple developer account needed). `src/lib/session.ts` has the lock, `src/lib/passkey.ts` the prompts, `server/passkeys.ts` the checks.
+
+- **App lock:** the app asks for Face ID when it opens and after 2 minutes away. The server holds the same line: a session on an account with a passkey gets no data (HTTP 423) until a Face ID approval, and again 15 minutes after its last request.
+- **Offline:** the whole trip is kept on the device: calendar, ideas, budget, rates, alerts, checklists, the full text of booking emails, Pip's memory and the current chat, and Documents. It's encrypted with AES-256-GCM under a key only a Face ID approval gives back (the WebAuthn PRF extension: iOS 18+, recent Chrome and Safari). Unlocking needs no connection. Changing things, Pip and new emails do.
+- **Password:** the backup way in. It opens the trip, but not Documents, and nothing is kept on a device without Face ID.
+- **Notifications** say that something needs attention, never what, because they show on a locked screen.
+- **New phone:** a passkey kept in Apple Passwords or Google Password Manager comes along with that account. **Settings → App lock** lists passkeys and removes one, which signs out every device using it.
+- Passkeys belong to the web address they were made on. Moving the app to another domain means setting up Face ID again, and starting Documents over.
+
 ## Documents
 
-Photos and PDFs (up to 20 MB each, 200 MB in total) under the calendar on a phone, or in the sidebar on a computer. They're end-to-end encrypted: `src/lib/vault-crypto.ts` has the cryptography, `src/lib/vault.ts` the storage and sync, `server/documents.ts` the API.
+Photos and PDFs (up to 20 MB each, 200 MB in total) under the calendar on a phone, or in the sidebar on a computer. They're end-to-end encrypted: `src/lib/crypto.ts` has the cryptography, `src/lib/vault.ts` the storage and sync, `server/documents.ts` the API.
 
-- **Encryption:** a random vault key encrypts every file, name and note with AES-256-GCM in the browser. The vault key is itself encrypted with a passphrase (PBKDF2-SHA256, 1,000,000 rounds) that all travellers share and the server never sees. The database holds only sealed bytes, sizes, dates and who uploaded.
-- **Offline:** each signed-in device keeps the sealed files in IndexedDB and decrypts them in memory when opened. Adding, editing and deleting need a connection. Signing out, or being signed out from another device, erases them the next time the app is online.
-- **Face ID or fingerprint:** optional per device, through a passkey with the WebAuthn PRF extension (iOS 18+, recent Chrome and Safari). It unlocks offline too.
-- **Changes need an unlocked vault:** the server asks for a proof derived from the vault key, so a stolen session can't add, alter or delete documents.
-- **Locks** after 2 minutes in the background or 10 idle.
-- **Lost passphrase:** nobody can recover the files. "Lost the passphrase?" deletes them all, after asking for the login password.
-- **What it can't protect against:** someone who takes over your Vercel or GitHub account could ship altered app code that captures the passphrase. Keep two-step sign-in on for both. Keep the originals somewhere else as well.
+- **Keys:** every document has its own random key, sealed by a vault key. The vault key is sealed to each person's public key (ECDH P-256), and the matching private key is sealed by that person's Face ID. The database holds only sealed bytes, sizes, dates and who uploaded.
+- **Its own Face ID:** opening the app doesn't open Documents. They ask again, and the first approval doesn't give the key. They lock a minute after you leave the page, after 5 minutes idle, and with the app.
+- **Sharing:** the second traveller asks for access from their own account. Both phones show the same 12-digit number (it isn't a secret; it shows that nobody swapped the key on the way), and the first traveller approves with Face ID. After that both have equal access.
+- **Removing access** replaces the vault key, so the removed phone's key opens nothing that is on the server afterwards. It can't take back what someone already saw or saved.
+- **Changes need the key:** the server asks for a proof derived from the vault key, so a stolen session can't add, alter, delete or share documents. Devices without access don't even get the encrypted files.
+- **If someone loses their Face ID,** the other person approves them again. If everyone does, nobody can recover the files; "Nobody can open them any more?" deletes them all, after asking for the login password.
+- **What it can't protect against:** someone who takes over your Vercel or GitHub account could ship altered app code. Keep two-step sign-in on for both. Keep the originals somewhere else as well.
 
 Pip has no access to documents.
 

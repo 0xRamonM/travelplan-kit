@@ -1,5 +1,7 @@
 import {
+  bigint,
   bigserial,
+  type AnyPgColumn,
   customType,
   primaryKey,
   integer,
@@ -36,6 +38,49 @@ export const sessions = pgTable("sessions", {
     .references(() => users.id, { onDelete: "cascade" }),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  // The passkey this device unlocks with. Removing the passkey ends its sessions.
+  passkeyId: text("passkey_id").references((): AnyPgColumn => passkeys.id, { onDelete: "cascade" }),
+  // Signed by the next Face ID approval, then replaced, so an approval works once
+  challenge: text("challenge"),
+  // Once the account has a passkey, data is only served until this time; using the app extends it
+  unlockedUntil: timestamp("unlocked_until", { withTimezone: true }),
+  // Last Face ID approval or password, for changes that ask for a fresh one
+  verifiedAt: timestamp("verified_at", { withTimezone: true }),
+});
+
+// Face ID, Touch ID or fingerprint, one row per passkey (synced between one person's Apple devices).
+export const passkeys = pgTable(
+  "passkeys",
+  {
+    id: text("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    publicKey: text("public_key").notNull(),
+    counter: bigint("counter", { mode: "number" }).notNull().default(0),
+    // Which app keeps it, e.g. Apple Passwords (its AAGUID)
+    provider: text("provider"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    // Documents: this passkey's key pair. The private half is sealed by Face ID on the phone.
+    docPublicKey: text("doc_public_key"),
+    docPrivateKey: text("doc_private_key"),
+    // The vault key, encrypted to docPublicKey by whoever approved. Null: no access.
+    vaultKey: text("vault_key"),
+    // This passkey's public key, sealed with the vault key: proof that a member approved it.
+    // Checked before the vault key is replaced, so a row added by other means gets nothing.
+    vaultCert: text("vault_cert"),
+    accessRequestedAt: timestamp("access_requested_at", { withTimezone: true }),
+    accessApprovedAt: timestamp("access_approved_at", { withTimezone: true }),
+    accessApprovedBy: uuid("access_approved_by").references(() => users.id, { onDelete: "set null" }),
+  },
+  (t) => [index("passkeys_user").on(t.userId)],
+);
+
+// Challenges for signing in with Face ID, before there is a session. Short-lived, used once.
+export const loginChallenges = pgTable("login_challenges", {
+  challenge: text("challenge").primaryKey(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });
 
 export const loginFailures = pgTable(
@@ -275,15 +320,15 @@ export const pipMemories = pgTable("pip_memories", {
 const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
 
 // Documents (passports, insurance). Everything here is encrypted on the phone before it is
-// sent (src/lib/vault.ts): the server never sees the passphrase, the key, a name or a page.
+// sent (src/lib/vault.ts): the server never sees a key, a name or a page.
 export const documentVault = pgTable("document_vault", {
   id: uuid("id").primaryKey(),
   // Always 1, and unique: there is one vault per trip app
   singleton: integer("singleton").notNull().default(1).unique(),
-  // The vault key, encrypted with a key derived from the passphrase
-  salt: text("salt").notNull(),
-  iterations: integer("iterations").notNull(),
-  wrappedKey: text("wrapped_key").notNull(),
+  // Goes up each time the vault key is replaced (after someone's access is removed)
+  version: integer("version").notNull().default(1),
+  // Someone lost access: the next person to open Documents replaces the key
+  rotate: boolean("rotate").notNull().default(false),
   // sha256 of a value only someone who unlocked the vault can compute; needed for every change
   proofHash: text("proof_hash").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -295,6 +340,8 @@ export const documents = pgTable("documents", {
   vaultId: uuid("vault_id")
     .notNull()
     .references(() => documentVault.id, { onDelete: "cascade" }),
+  // This document's own key, encrypted with the vault key
+  key: text("key").notNull(),
   // Encrypted JSON: title, kind, whose it is, note, file name and type
   meta: text("meta").notNull(),
   // Encrypted file size in bytes, and how many parts it was uploaded in

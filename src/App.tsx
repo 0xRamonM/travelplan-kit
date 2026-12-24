@@ -1,7 +1,8 @@
-import { lazy, Suspense, useEffect, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState, type ReactNode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { CalendarDays, FolderLock, Inbox, Lightbulb, PanelLeftClose, PanelLeftOpen, PiggyBank, Settings2 } from "lucide-react";
-import { api, useBootstrap, useChecklists, useDeadlines, useItems, useNotifications, useSaveMe, type Bootstrap } from "./lib/api.js";
+import { useBootstrap, useChecklists, useDeadlines, useItems, useNotifications, useSaveMe, type Bootstrap } from "./lib/api.js";
 import { useOnline } from "./lib/network.js";
 import { fmtDate } from "./lib/format.js";
 import { nightsBetween } from "../shared/time.js";
@@ -11,15 +12,16 @@ import { IdeasPage } from "./pages/IdeasPage.js";
 import { BudgetPage } from "./pages/BudgetPage.js";
 import { InboxPage } from "./pages/InboxPage.js";
 import { DocumentsPage } from "./pages/DocumentsPage.js";
-import { eraseLocal, loadDocuments, syncDocuments } from "./lib/vault.js";
+import { encryptedPersister, useOfflineCopy } from "./lib/offline.js";
+import { signOut, skipFaceId, useSession } from "./lib/session.js";
+import { loadDocuments } from "./lib/vault.js";
+import { FaceIdSetup, LockScreen } from "./pages/LockScreen.js";
 import { ChatPanel } from "./components/ChatPanel.js";
 import { SettingsPage } from "./pages/SettingsPage.js";
 import { ForwardAddress } from "./components/ForwardAddress.js";
 import { Avatar, Sheet, cx } from "./components/ui.js";
 
-const FaceIdTestPage = lazy(() => import("./pages/FaceIdTestPage.js"));
-
-type Tab = "calendar" | "ideas" | "budget" | "documents" | "inbox" | "settings" | "faceid-test";
+type Tab = "calendar" | "ideas" | "budget" | "documents" | "inbox" | "settings";
 const TABS: { id: Tab; label: string; icon: typeof CalendarDays }[] = [
   { id: "calendar", label: "Calendar", icon: CalendarDays },
   { id: "ideas", label: "Ideas", icon: Lightbulb },
@@ -39,7 +41,7 @@ function CountBadge({ n, className }: { n: number; className?: string }) {
 
 const tabFromHash = (): Tab => {
   const h = window.location.hash.replace("#", "");
-  return h === "settings" || h === "faceid-test" || TABS.some((t) => t.id === h) ? (h as Tab) : "calendar";
+  return h === "settings" || TABS.some((t) => t.id === h) ? (h as Tab) : "calendar";
 };
 
 function Countdown({ trip }: { trip: Bootstrap["trip"] }) {
@@ -86,7 +88,6 @@ function useMediaQuery(query: string) {
 }
 
 function Shell() {
-  const qc = useQueryClient();
   const { data: boot } = useBootstrap();
   const { data: notifications } = useNotifications();
   // Fetched on every online open so item details (deadlines, checklists) work offline too.
@@ -108,15 +109,9 @@ function Shell() {
   const narrow = useMediaQuery("(max-width: 639px), (pointer: coarse) and (max-height: 500px)");
   // Documents live under the calendar on a phone, so they don't need a tab there.
   const tabs = narrow ? TABS.filter((t) => t.id !== "budget" && t.id !== "documents") : TABS;
-  // Keep this device's encrypted copies current, so they're here when the signal isn't.
-  useEffect(() => {
-    void loadDocuments();
-    if (!online) return;
-    void syncDocuments();
-    const onVisible = () => document.visibilityState === "visible" && void syncDocuments();
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [online]);
+  // Everything, on this device, for when there's no signal
+  useOfflineCopy(online);
+  useEffect(() => void loadDocuments(), []);
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem(SIDEBAR_KEY) === "1";
@@ -145,18 +140,6 @@ function Shell() {
       }
       return !c;
     });
-
-  const logout = async () => {
-    await api("/auth/logout", { method: "POST" }).catch(() => {});
-    qc.clear();
-    await eraseLocal();
-    try {
-      localStorage.removeItem("travelplan-cache");
-    } catch {
-      /* storage unavailable */
-    }
-    window.location.reload();
-  };
 
   if (!boot) {
     return <div className="grid h-full place-items-center text-4xl bob">🧭</div>;
@@ -249,12 +232,7 @@ function Shell() {
           {tab === "budget" && (narrow ? <CalendarPage /> : <BudgetPage />)}
           {tab === "documents" && <DocumentsPage onBack={() => go("calendar")} />}
           {tab === "inbox" && <InboxPage />}
-          {tab === "faceid-test" && (
-            <Suspense fallback={null}>
-              <FaceIdTestPage onBack={() => go("settings")} />
-            </Suspense>
-          )}
-          {tab === "settings" && <SettingsPage onLogout={logout} />}
+          {tab === "settings" && <SettingsPage onLogout={() => void signOut()} />}
         </main>
       </div>
 
@@ -304,37 +282,68 @@ function Shell() {
   );
 }
 
-export function App() {
-  const qc = useQueryClient();
-  const me = useQuery({
-    queryKey: ["me"],
-    queryFn: () => api<{ user: Bootstrap["me"] }>("/auth/me"),
-    retry: false,
-    // Offline: trust the cached session and show cached data.
-    networkMode: "offlineFirst",
-  });
+/** The unlocked app. Its data lives only as long as this component: locking removes it from memory. */
+function OpenApp({ children }: { children: ReactNode }) {
+  const { protected: keep } = useSession();
+  const [{ client, persister }] = useState(() => ({
+    client: new QueryClient({
+      defaultOptions: {
+        queries: {
+          staleTime: 30_000,
+          // Never garbage-collect: the trip must survive offline cold starts. (A
+          // finite gcTime over ~24.8 days overflows setTimeout and fires at once.)
+          gcTime: Infinity,
+          refetchOnWindowFocus: true,
+          // Offline (status 0) or 4xx: don't hammer; the network watcher refetches when we're back.
+          retry: (count, err) => count < 2 && !(err instanceof Error && "status" in err && (err as { status: number }).status < 500),
+          networkMode: "offlineFirst",
+        },
+      },
+    }),
+    persister: keep ? encryptedPersister() : null,
+  }));
+  useEffect(() => () => persister?.stop(), [persister]);
 
+  if (!persister) return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  return (
+    <PersistQueryClientProvider
+      client={client}
+      persistOptions={{
+        persister,
+        maxAge: Infinity,
+        buster: "v2",
+        // Keep anything that has data, even after a failed offline refresh
+        // (React Query marks those "error", and the default would drop them).
+        dehydrateOptions: { shouldDehydrateQuery: (q) => q.state.data !== undefined },
+      }}
+    >
+      {children}
+    </PersistQueryClientProvider>
+  );
+}
+
+/** iOS photographs the app for the app switcher; hide the trip while it's in the background. */
+function Cover() {
+  const [away, setAway] = useState(false);
   useEffect(() => {
-    // Signed out from another device (a lost phone): its document copies go too.
-    const onUnauthorized = () => {
-      qc.setQueryData(["me"], null);
-      void eraseLocal();
-    };
-    window.addEventListener("tp:unauthorized", onUnauthorized);
-    return () => window.removeEventListener("tp:unauthorized", onUnauthorized);
-  }, [qc]);
+    const on = () => setAway(document.visibilityState === "hidden");
+    document.addEventListener("visibilitychange", on);
+    return () => document.removeEventListener("visibilitychange", on);
+  }, []);
+  return away ? <div className="fixed inset-0 z-[80] bg-cream" /> : null;
+}
 
-  if (me.isPending) return <div className="grid h-full place-items-center text-4xl bob">🧭</div>;
-  if (!me.data?.user) {
-    return (
-      <LoginPage
-        onLoggedIn={() => {
-          qc.clear();
-          qc.invalidateQueries();
-          me.refetch();
-        }}
-      />
-    );
-  }
-  return <Shell />;
+export function App() {
+  const session = useSession();
+
+  if (session.phase === "starting") return <div className="grid h-full place-items-center text-4xl bob">🧭</div>;
+  if (session.phase === "signedOut") return <LoginPage />;
+  if (session.phase === "locked") return <LockScreen />;
+  if (!session.protected && !session.skipped) return <FaceIdSetup onSkip={() => skipFaceId(true)} />;
+  return (
+    <OpenApp key={`${session.opened}`}>
+      <Shell />
+      {session.protected && <Cover />}
+    </OpenApp>
+  );
 }

@@ -1,38 +1,35 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AppNotification, Checklist, Deadline, Expense, InboxEmail, Item, ItemInput, Me, Trip, User } from "../../shared/items.js";
 import type { Rates } from "../../shared/budget.js";
+import type { PasskeyInfo } from "../../shared/auth.js";
 import { reportNetwork } from "./network.js";
+import { ApiError, ensureUnlocked, lockedByServer, signedOutElsewhere } from "./session.js";
 
-export class ApiError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+export { ApiError };
 
-export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+/** Every call to the server goes through here, so none can slip past the lock. */
+export async function request(path: string, init?: RequestInit): Promise<Response> {
+  await ensureUnlocked();
   let res: Response;
   try {
-    res = await fetch(`/api${path}`, {
-      credentials: "same-origin",
-      ...init,
-      headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
-    });
-  } catch {
+    res = await fetch(`/api${path}`, { credentials: "same-origin", ...init });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
     reportNetwork(false);
     throw new ApiError(0, "You're offline");
   }
   // A response of any kind (even an error page) means the network works,
   // unless it's the platform telling us it couldn't reach the app.
   reportNetwork(res.status !== 502 && res.status !== 503 && res.status !== 504);
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    const msg = typeof body.error === "string" ? body.error : `Request failed (${res.status})`;
-    if (res.status === 401) window.dispatchEvent(new Event("tp:unauthorized"));
-    throw new ApiError(res.status, msg);
-  }
+  if (res.ok) return res;
+  const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (res.status === 401) void signedOutElsewhere();
+  if (res.status === 423) lockedByServer();
+  throw new ApiError(res.status, typeof body.error === "string" ? body.error : `Request failed (${res.status})`, body);
+}
+
+export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await request(path, { ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
   return res.json() as Promise<T>;
 }
 
@@ -233,3 +230,8 @@ export function useMemoryActions() {
     }),
   };
 }
+
+export const usePasskeys = () => useQuery({ queryKey: ["passkeys"], queryFn: () => api<PasskeyInfo[]>("/passkeys") });
+
+export type ChatHistory = { messages: { role: "user" | "assistant"; text: string; tools: string[]; files: string[] }[] };
+export const chatHistory = { queryKey: ["chat"], queryFn: () => api<ChatHistory>("/chat") };

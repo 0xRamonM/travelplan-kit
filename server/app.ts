@@ -31,7 +31,8 @@ const validTz = (v: string) => {
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { bodyLimit } from "hono/body-limit";
-import { login, logout, logoutOthers, currentUser, requireUser, MAX_PASSWORD_CHARS, type AppEnv } from "./auth.js";
+import { login, logout, logoutOthers, requireUser, MAX_PASSWORD_CHARS, type AppEnv } from "./auth.js";
+import { faceIdRoutes, passkeyRoutes } from "./passkeys.js";
 import {
   createExpense,
   createItem,
@@ -129,7 +130,7 @@ app.post("/auth/login", async (c) => {
       res.status,
     );
   }
-  return c.json({ user: res.user });
+  return c.json(res.session);
 });
 
 app.post("/auth/logout", async (c) => {
@@ -137,10 +138,8 @@ app.post("/auth/logout", async (c) => {
   return c.json({ ok: true });
 });
 
-app.get("/auth/me", async (c) => {
-  const user = await currentUser(c);
-  return user ? c.json({ user }) : c.json({ error: "unauthorized" }, 401);
-});
+// Face ID: signing in, unlocking and locking. These work on a locked session.
+app.route("/auth", faceIdRoutes);
 
 // Resend Inbound webhook. No session: it is authenticated by its Svix signature,
 // and only mail from the two users' addresses (with passing DKIM/DMARC) is kept.
@@ -184,7 +183,7 @@ app.post("/cron/tick", async (c) => {
   return c.json({ ok: true, events: log.length });
 });
 
-// Everything below needs a session.
+// Everything below needs a session that is unlocked.
 app.use("*", requireUser);
 
 // Ends every other session of this person: a lost phone, a browser they forgot to sign out of.
@@ -352,6 +351,7 @@ app.delete("/expenses/:id{[0-9a-fA-F-]{36}}", async (c) =>
   (await deleteExpense(c.req.param("id"))) ? c.json({ ok: true }) : c.json({ error: "not found" }, 404),
 );
 
+app.route("/passkeys", passkeyRoutes);
 app.route("/documents", documentRoutes);
 
 app.get("/rates", async (c) => {

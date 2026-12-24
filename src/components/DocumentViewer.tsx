@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { Check, Copy, Pencil, Share, Trash2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { deleteDocument, openDocument, type Doc } from "../lib/vault.js";
 import { OFFLINE_HINT, useOnline } from "../lib/network.js";
-import type { Bytes } from "../lib/vault-crypto.js";
+import type { Bytes } from "../lib/crypto.js";
 import { cx } from "./ui.js";
 
 const PdfPages = lazy(() => import("./PdfPages.js"));

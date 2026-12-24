@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Archive, Check, Copy, FileText, KeyRound, Loader2, Mail, Pencil, RotateCcw, X } from "lucide-react";
 import type { InboxEmail, Item, ItemInput } from "../../shared/items.js";
-import { api, useApproveProposal, useBootstrap, useInbox, useInboxAction, useItems, useRemoveProposal } from "../lib/api.js";
+import { useApproveProposal, useBootstrap, useInbox, useInboxAction, useItems, useRemoveProposal } from "../lib/api.js";
+import { emailBody } from "../lib/offline.js";
 import { AlertsTab } from "./AlertsTab.js";
 import { userName } from "../lib/format.js";
 import { ItemFacts, ItemSheet } from "../components/ItemDetails.js";
@@ -65,7 +66,7 @@ function OriginalEmail({ id }: { id: string }) {
   const toggle = async () => {
     setOpen(!open);
     if (text === null) {
-      const r = await api<{ text: string }>(`/inbox/${id}/body`).catch(() => ({ text: "Could not load the email." }));
+      const r = await emailBody(id).catch(() => ({ text: "Could not load the email." }));
       setText(r.text);
     }
   };

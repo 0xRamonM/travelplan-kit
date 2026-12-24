@@ -1,28 +1,30 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ChevronLeft, CloudDownload, Copy, Lock, Plus, ScanFace, Settings2, Smartphone } from "lucide-react";
-import { MAX_FILE_BYTES } from "../../shared/documents.js";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { ChevronLeft, CloudDownload, Lock, Plus, ScanFace, Settings2, Smartphone } from "lucide-react";
+import { MAX_FILE_BYTES, type DocMember } from "../../shared/documents.js";
 import { useBootstrap } from "../lib/api.js";
 import { toJpeg } from "../lib/images.js";
 import { useOnline } from "../lib/network.js";
+import { matchNumber } from "../lib/crypto.js";
+import { wasCancelled } from "../lib/passkey.js";
+import { providerName } from "../lib/providers.js";
+import { skipFaceId, useSession } from "../lib/session.js";
 import {
   addDocument,
-  addPasskey,
-  changePassphrase,
+  approveAccess,
+  askForAccess,
   createVault,
   editDocument,
   lock,
-  passkeySupported,
-  removePasskey,
+  removeAccess,
   resetVault,
+  stayOpen,
   syncDocuments,
   unlock,
-  unlockWithPasskey,
   useVault,
   type Doc,
   type DocKind,
   type DocMeta,
 } from "../lib/vault.js";
-import { passphraseProblem, suggestPassphrase } from "../lib/vault-crypto.js";
 import { DocumentViewer } from "../components/DocumentViewer.js";
 import { Avatar, Button, Empty, Field, Input, Select, Sheet, Textarea, cx } from "../components/ui.js";
 
@@ -60,18 +62,16 @@ function useAction() {
     try {
       await fn();
     } catch (err) {
-      setError(message(err));
+      // Cancelling Face ID isn't an error worth shouting about.
+      if (!wasCancelled(err)) setError(message(err));
     } finally {
       setBusy(false);
     }
   };
-  return { busy, error, run, setError };
+  return { busy, error, run };
 }
 
 const ErrorText = ({ children }: { children: ReactNode }) => (children ? <p role="alert" className="text-sm font-semibold text-danger">{children}</p> : null);
-
-/** Lets a password manager file the passphrase under its own name, not as the app login. */
-const VaultName = () => <input type="text" name="username" autoComplete="username" value="Travel documents" readOnly hidden />;
 
 function Panel({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
   return (
@@ -83,72 +83,34 @@ function Panel({ icon, title, children }: { icon: ReactNode; title: string; chil
   );
 }
 
-/** Choosing a passphrase: a strong one is offered, or type your own. */
-function PassphraseForm({ submit, action }: { submit: string; action: (passphrase: string) => Promise<void> }) {
-  const [value, setValue] = useState(suggestPassphrase);
-  const [kept, setKept] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const { busy, error, run } = useAction();
-  const id = useId();
-  const problem = passphraseProblem(value);
-  const onSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!problem && kept) void run(() => action(value));
-  };
+const FaceIdButton = ({ busy, onClick, needsNet, children }: { busy: boolean; onClick: () => void; needsNet?: boolean; children: ReactNode }) => (
+  <Button needsNet={needsNet} disabled={busy} onClick={onClick}>
+    <ScanFace size={19} /> {children}
+  </Button>
+);
+
+function NeedsFaceId() {
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-4">
-      <VaultName />
-      <div className="flex flex-col gap-1">
-        <label htmlFor={id} className="text-xs font-bold uppercase tracking-wide text-ink-soft">
-          Passphrase
-        </label>
-        <Input
-          id={id}
-          name="new-password"
-          autoComplete="new-password"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          value={value}
-          onChange={(e) => {
-            setValue(e.target.value);
-            setKept(false);
-          }}
-        />
-        <div className="flex flex-wrap gap-x-4 text-sm font-semibold text-ink-soft">
-          <button type="button" className="py-1.5 underline decoration-line hover:text-ink" onClick={() => setValue(suggestPassphrase())}>
-            Suggest another
-          </button>
-          <button
-            type="button"
-            className="inline-flex items-center gap-1 py-1.5 underline decoration-line hover:text-ink"
-            onClick={() => navigator.clipboard.writeText(value).then(() => setCopied(true), () => {})}
-          >
-            <Copy size={14} /> {copied ? "Copied" : "Copy"}
-          </button>
-        </div>
-        {value && problem && <p className="text-sm text-ink-soft">{problem}</p>}
-      </div>
-      <label className="flex items-start gap-3 text-[15px]">
-        <input type="checkbox" className="mt-1 h-5 w-5 shrink-0 accent-coral" checked={kept} onChange={(e) => setKept(e.target.checked)} />
-        <span>I saved it in my password manager. If it's lost, nobody can recover these documents.</span>
-      </label>
-      <ErrorText>{error}</ErrorText>
-      <Button needsNet type="submit" disabled={busy || !kept || Boolean(problem)}>
-        {busy ? "Working…" : submit}
+    <Panel icon={<ScanFace size={22} />} title="Documents need Face ID">
+      <p className="text-[15px] text-ink-soft">Only your face or fingerprint opens them, so set that up on this device first.</p>
+      <Button onClick={() => skipFaceId(false)}>
+        <ScanFace size={19} /> Set up Face ID
       </Button>
-    </form>
+    </Panel>
   );
 }
 
 function Setup() {
+  const { busy, error, run } = useAction();
   return (
-    <Panel icon={<Lock size={22} />} title="Set a passphrase">
+    <Panel icon={<Lock size={22} />} title="Keep your documents here">
       <p className="text-[15px] text-ink-soft">
-        Documents are encrypted on your phone before they're uploaded, with a passphrase only you and your travel partners know. It's separate from your login.
-        Share it with them in person or through a password manager.
+        They're encrypted on your phone before they're uploaded, and only your Face ID opens them. Your travel partner asks for access from their own account and you approve it.
       </p>
-      <PassphraseForm submit="Create" action={createVault} />
+      <ErrorText>{error}</ErrorText>
+      <FaceIdButton needsNet busy={busy} onClick={() => run(createVault)}>
+        Start
+      </FaceIdButton>
     </Panel>
   );
 }
@@ -160,7 +122,7 @@ function StartOver() {
   if (!open)
     return (
       <button onClick={() => setOpen(true)} className="self-start py-1 text-sm font-semibold text-ink-soft underline decoration-line hover:text-ink">
-        Lost the passphrase?
+        Nobody can open them any more?
       </button>
     );
   return (
@@ -171,9 +133,7 @@ function StartOver() {
         if (confirm("Delete every document, for everyone, and start again?")) void run(() => resetVault(password));
       }}
     >
-      <p className="text-sm">
-        Ask your travel partner first. Without the passphrase the documents can't be opened; you can only delete them all and add them again.
-      </p>
+      <p className="text-sm">If anyone else can still open Documents, ask them for access instead. Otherwise you can delete them all and add them again.</p>
       <Field label="Your login password">
         <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
       </Field>
@@ -185,66 +145,91 @@ function StartOver() {
   );
 }
 
-function Unlock({ passkey }: { passkey: boolean }) {
-  const [value, setValue] = useState("");
-  const { busy, error, run, setError } = useAction();
+function MatchNumber({ vaultId, passkeyId, publicKey }: { vaultId: string; passkeyId: string; publicKey: string }) {
+  const [number, setNumber] = useState<string | null>(null);
+  useEffect(() => {
+    let gone = false;
+    setNumber(null);
+    void matchNumber(vaultId, passkeyId, publicKey).then((n) => !gone && setNumber(n));
+    return () => {
+      gone = true;
+    };
+  }, [vaultId, passkeyId, publicKey]);
   return (
-    <Panel icon={<Lock size={22} />} title="Documents are locked">
-      {passkey && (
-        <Button
-          disabled={busy}
-          onClick={() =>
-            run(async () => {
-              // Cancelling Face ID isn't an error worth shouting about.
-              const ok = await unlockWithPasskey().catch(() => false);
-              if (!ok) setError("That didn't work. Try again or use the passphrase.");
-            })
-          }
-        >
-          <ScanFace size={19} /> Unlock with Face ID or fingerprint
-        </Button>
+    <div data-testid="match-number" className="rounded-2xl border border-line bg-card px-4 py-3 text-center font-display text-2xl font-semibold tabular-nums tracking-wide">
+      {number ?? "…"}
+    </div>
+  );
+}
+
+function NoAccess() {
+  const { vault, mine, members, askedWith } = useVault();
+  const { data: boot } = useBootstrap();
+  const { busy, error, run } = useAction();
+  const names = [...new Set(members.filter((m) => m.approved).map((m) => (m.userId === boot?.me.id ? "you, on your other device" : (boot?.users.find((u) => u.id === m.userId)?.name ?? "someone"))))];
+  const who = names.join(" or ");
+  if (mine && askedWith)
+    return (
+      <Panel icon={<Lock size={22} />} title="Waiting for approval">
+        <p className="text-[15px] text-ink-soft">
+          {who ? `Ask ${who} to open Documents.` : "Someone with access has to open Documents."} Their screen must show this same number before they approve:
+        </p>
+        <MatchNumber vaultId={vault!.id} passkeyId={mine.passkeyId} publicKey={askedWith} />
+        <p className="text-sm text-ink-soft">This page opens by itself once they do.</p>
+        <StartOver />
+      </Panel>
+    );
+  return (
+    <Panel icon={<Lock size={22} />} title={names.length ? "Ask for access" : "Nobody can open these"}>
+      {names.length > 0 ? (
+        <>
+          <p className="text-[15px] text-ink-soft">Documents are already set up. Ask with your Face ID, then {who} can approve it.</p>
+          <ErrorText>{error}</ErrorText>
+          <FaceIdButton needsNet busy={busy} onClick={() => run(askForAccess)}>
+            Ask for access
+          </FaceIdButton>
+        </>
+      ) : (
+        <p className="text-[15px] text-ink-soft">No Face ID has access any more, so the documents saved here can't be recovered.</p>
       )}
-      <form
-        className="flex flex-col gap-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void run(async () => {
-            if (!(await unlock(value))) setError("Wrong passphrase");
-          });
-        }}
-      >
-        <VaultName />
-        <Field label="Passphrase">
-          <Input type="password" name="password" autoComplete="current-password" value={value} onChange={(e) => setValue(e.target.value)} />
-        </Field>
-        <ErrorText>{error}</ErrorText>
-        <Button type="submit" variant={passkey ? "soft" : "primary"} disabled={busy || !value}>
-          {busy ? "Unlocking…" : "Unlock"}
-        </Button>
-      </form>
       <StartOver />
     </Panel>
   );
 }
 
-function PasskeyOffer({ onDone }: { onDone?: () => void }) {
-  const { passkey } = useVault();
-  const [supported, setSupported] = useState(false);
+function Unlock() {
   const { busy, error, run } = useAction();
-  useEffect(() => {
-    void passkeySupported().then(setSupported);
-  }, []);
-  if (passkey || !supported) return null;
   return (
-    <div className="flex flex-col gap-2 rounded-3xl border border-line bg-card/70 p-4 sm:flex-row sm:items-center">
-      <div className="min-w-0 flex-1">
-        <div className="font-display font-semibold">Skip the passphrase on this device</div>
-        <p className="text-sm text-ink-soft">Unlock with Face ID or your fingerprint. It works offline too.</p>
-        <ErrorText>{error}</ErrorText>
+    <Panel icon={<Lock size={22} />} title="Documents are locked">
+      <ErrorText>{error}</ErrorText>
+      <FaceIdButton busy={busy} onClick={() => run(unlock)}>
+        Open with Face ID or fingerprint
+      </FaceIdButton>
+      <StartOver />
+    </Panel>
+  );
+}
+
+function Request({ member }: { member: DocMember }) {
+  const { data: boot } = useBootstrap();
+  const { vault } = useVault();
+  const { busy, error, run } = useAction();
+  const mine = member.userId === boot?.me.id;
+  const name = mine ? "You, on another device," : (boot?.users.find((u) => u.id === member.userId)?.name ?? "Someone");
+  return (
+    <div role="group" aria-label="Access request" className="flex flex-col gap-3 rounded-3xl border border-coral bg-paper p-5 shadow-soft">
+      <div className="font-display text-lg font-semibold">{name} asked for access</div>
+      <p className="text-[15px] text-ink-soft">Look at {mine ? "your other device" : "their phone"}. Approve only if it shows exactly this number:</p>
+      <MatchNumber vaultId={vault!.id} passkeyId={member.passkeyId} publicKey={member.publicKey} />
+      <ErrorText>{error}</ErrorText>
+      <div className="flex flex-wrap gap-2">
+        <FaceIdButton needsNet busy={busy} onClick={() => run(() => approveAccess(member))}>
+          It matches, approve
+        </FaceIdButton>
+        <Button needsNet variant="ghost" disabled={busy} onClick={() => run(() => removeAccess(member))}>
+          Turn down
+        </Button>
       </div>
-      <Button size="sm" disabled={busy} onClick={() => run(async () => { await addPasskey(); onDone?.(); })}>
-        <ScanFace size={17} /> Turn on
-      </Button>
     </div>
   );
 }
@@ -345,38 +330,46 @@ function DocumentForm({ doc, onClose }: { doc: Doc | "new"; onClose: () => void 
   );
 }
 
-function Manage({ onClose }: { onClose: () => void }) {
-  const { passkey } = useVault();
-  const [changing, setChanging] = useState(false);
+function Manage() {
+  const { members, mine } = useVault();
+  const { data: boot } = useBootstrap();
+  const { busy, error, run } = useAction();
+  const approved = members.filter((m) => m.approved);
   return (
     <div className="flex flex-col gap-4 pt-2">
-      <PasskeyOffer />
-      {passkey && (
-        <div className="flex items-center gap-3 rounded-3xl border border-line bg-card/70 p-4">
-          <div className="min-w-0 flex-1">
-            <div className="font-display font-semibold">Face ID or fingerprint</div>
-            <p className="text-sm text-ink-soft">On for this device</p>
+      <div className="text-xs font-bold uppercase tracking-wide text-ink-soft">Who can open these</div>
+      {approved.map((m) => {
+        const user = boot?.users.find((u) => u.id === m.userId);
+        const here = m.passkeyId === mine?.passkeyId;
+        return (
+          <div key={m.passkeyId} className="flex items-center gap-3 rounded-3xl border border-line bg-card/70 p-4">
+            {user && <Avatar name={user.name} color={user.color} size={32} />}
+            <div className="min-w-0 flex-1">
+              <div className="font-display font-semibold">{user?.name ?? "Someone"}</div>
+              <p className="text-sm text-ink-soft">{here ? "This device" : providerName(m.provider)}</p>
+            </div>
+            {!here && (
+              <Button
+                needsNet
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => confirm(`Take away ${user?.name ?? "this device"}'s access to Documents?`) && void run(() => removeAccess(m))}
+              >
+                Remove
+              </Button>
+            )}
           </div>
-          <Button size="sm" variant="ghost" onClick={() => void removePasskey()}>
-            Turn off
-          </Button>
-        </div>
-      )}
-      {changing ? (
-        <PassphraseForm
-          submit="Change passphrase"
-          action={async (p) => {
-            await changePassphrase(p);
-            onClose();
-          }}
-        />
-      ) : (
-        <Button variant="soft" onClick={() => setChanging(true)}>
-          Change the passphrase
-        </Button>
+        );
+      })}
+      <ErrorText>{error}</ErrorText>
+      {approved.length === 1 && (
+        <p className="rounded-2xl bg-warn-soft px-4 py-3 text-sm font-semibold">
+          Only your Face ID opens these. If you lose it, the documents are gone, so give your travel partner access too.
+        </p>
       )}
       <p className="text-sm text-ink-soft">
-        Documents lock after 2 minutes in the background or 10 minutes without a touch. Signing out removes them from this device.
+        Documents lock a minute after you leave this page, after 5 minutes without a touch, and whenever the app locks. Signing out removes them from this device.
       </p>
     </div>
   );
@@ -406,15 +399,22 @@ function Row({ doc, onOpen }: { doc: Doc; onOpen: () => void }) {
 }
 
 export function DocumentsPage({ onBack }: { onBack: () => void }) {
-  const { loaded, synced, vault, docs, unlocked, passkey } = useVault();
+  const { loaded, synced, vault, mine, members, docs, unlocked } = useVault();
+  const { protected: faceId } = useSession();
   const online = useOnline();
   const [openId, setOpenId] = useState<string | null>(null);
   const [form, setForm] = useState<Doc | "new" | null>(null);
   const [managing, setManaging] = useState(false);
 
+  // Requests and approvals come from another phone, so keep looking while this is open.
+  const waiting = Boolean(vault && !mine?.vaultKey);
   useEffect(() => {
-    if (online) void syncDocuments();
-  }, [online]);
+    if (!online) return;
+    void syncDocuments();
+    const t = setInterval(() => document.visibilityState === "visible" && void syncDocuments(), waiting ? 4000 : 15_000);
+    return () => clearInterval(t);
+  }, [online, waiting]);
+  useEffect(() => stayOpen(), []);
   // Locking closes whatever was on screen.
   useEffect(() => {
     if (unlocked) return;
@@ -423,20 +423,13 @@ export function DocumentsPage({ onBack }: { onBack: () => void }) {
     setManaging(false);
   }, [unlocked]);
 
-  // iOS photographs the app for the app switcher; don't leave a passport in that picture.
-  const [away, setAway] = useState(false);
-  useEffect(() => {
-    const on = () => setAway(document.visibilityState === "hidden");
-    document.addEventListener("visibilitychange", on);
-    return () => document.removeEventListener("visibilitychange", on);
-  }, []);
-
   const order = (d: Doc) => KINDS.findIndex((k) => k.id === kindOf(d.info?.kind).id);
   const sorted = [...docs].sort((a, b) => order(a) - order(b) || (a.info?.title ?? "").localeCompare(b.info?.title ?? ""));
   const opened = docs.find((d) => d.id === openId && d.info);
 
   let content: ReactNode;
-  if (!loaded || (!vault && !synced && online)) content = <div className="py-16 text-center text-4xl bob">🧭</div>;
+  if (!faceId) content = <NeedsFaceId />;
+  else if (!loaded || (!vault && !synced && online)) content = <div className="py-16 text-center text-4xl bob">🧭</div>;
   else if (!vault)
     content = synced ? (
       <Setup />
@@ -445,11 +438,14 @@ export function DocumentsPage({ onBack }: { onBack: () => void }) {
         Your documents aren't on this device yet. Open this page with a connection and they'll be here offline after that.
       </Empty>
     );
-  else if (!unlocked) content = <Unlock passkey={passkey} />;
+  else if (!mine?.vaultKey) content = <NoAccess />;
+  else if (!unlocked) content = <Unlock />;
   else
     content = (
       <>
-        <PasskeyOffer />
+        {members.filter((m) => !m.approved).map((m) => (
+          <Request key={m.passkeyId} member={m} />
+        ))}
         {sorted.length ? (
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {sorted.map((d) => (
@@ -491,9 +487,8 @@ export function DocumentsPage({ onBack }: { onBack: () => void }) {
         {form && <DocumentForm doc={form} onClose={() => setForm(null)} />}
       </Sheet>
       <Sheet open={unlocked && managing} onClose={() => setManaging(false)} title="Document settings">
-        <Manage onClose={() => setManaging(false)} />
+        <Manage />
       </Sheet>
-      {away && unlocked && <div className="fixed inset-0 z-[70] bg-cream" />}
     </div>
   );
 }

@@ -237,6 +237,15 @@ function entryReminders(checklists: Checklist[], userId: string, today: string):
   return out;
 }
 
+// Notifications show on a locked screen, so they never name a place, a booking or a date.
+// The details are in the app, behind Face ID.
+const PUSH_TEXT: Record<NotifyCategory, string> = {
+  deadlines: "A booking deadline is coming up. Open the app to see it.",
+  checkin: "Check-in is open for something tomorrow. Open the app to see it.",
+  gaps: "There are nights with no place to stay yet. Open the app to see them.",
+  entry: "There's an entry requirement to take care of. Open the app to see it.",
+};
+
 // ---- The tick ----
 
 export async function tick(now = new Date()) {
@@ -266,7 +275,7 @@ export async function tick(now = new Date()) {
     for (const r of reminders) {
       const row = await createNotification(u.id, r);
       if (!row) continue;
-      const sent = await pushToUser(u.id, { title: r.title, body: r.body, url: r.url, tag: r.key }, row.id);
+      const sent = await pushToUser(u.id, { title: "Travel Plan", body: PUSH_TEXT[r.category], url: r.url, tag: r.key }, row.id);
       log.push(`${u.name}: ${r.key}${sent ? "" : " (no device)"}`);
     }
   }

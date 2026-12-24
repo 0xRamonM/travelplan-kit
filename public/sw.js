@@ -1,7 +1,7 @@
 // Offline support: the app shell and its hashed files are cached here; the
-// trip data itself lives in localStorage (React Query persistence), and
-// documents in IndexedDB, encrypted (src/lib/vault.ts).
-const CACHE = "travelplan-shell-v7";
+// trip and the documents live in IndexedDB, encrypted with a key only Face ID
+// gives (src/lib/session.ts, src/lib/vault.ts).
+const CACHE = "travelplan-shell-v8";
 const STATIC = ["/theme-init.js", "/apple-touch-icon.png", "/icon-192.png", "/favicon.png", "/manifest.webmanifest"];
 
 // Hashed files the page needs, read from its HTML.
@@ -101,7 +101,7 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
-  if (url.pathname.startsWith("/assets/") || STATIC.includes(url.pathname) || /fonts\.(googleapis|gstatic)\.com$/.test(url.hostname)) {
+  if (url.pathname.startsWith("/assets/") || STATIC.includes(url.pathname)) {
     cacheFirst(e);
   }
 });

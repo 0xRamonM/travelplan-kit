@@ -1,0 +1,1 @@
+ALTER TABLE "passkeys" ADD COLUMN "vault_cert" text;

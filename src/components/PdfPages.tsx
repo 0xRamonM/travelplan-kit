@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
-import type { Bytes } from "../lib/vault-crypto.js";
+import type { Bytes } from "../lib/crypto.js";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 

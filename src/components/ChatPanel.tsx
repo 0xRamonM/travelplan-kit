@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, FileText, Loader2, Paperclip, RotateCcw, X } from "lucide-react";
 import { toJpeg } from "../lib/images.js";
-import { api } from "../lib/api.js";
+import { api, chatHistory, request, type ChatHistory } from "../lib/api.js";
 import { useOnline } from "../lib/network.js";
 import { cx } from "./ui.js";
 
@@ -99,6 +99,8 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  // A message sent before the history arrived must not be replaced by it
+  const sent = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -115,9 +117,7 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
         const f = await prepareImage(original);
         const body = new FormData();
         body.append("file", f);
-        const res = await fetch("/api/chat/files", { method: "POST", body });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error ?? "Upload failed");
+        const data = await (await request("/chat/files", { method: "POST", body })).json();
         setUploads((u) => u.map((x) => (x.key === key ? { ...x, status: "ready", file: data } : x)));
       } catch (err) {
         const error = err instanceof Error ? err.message : "Upload failed";
@@ -128,15 +128,20 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
 
   useEffect(() => {
     if (!open || loaded) return;
-    api<{ messages: { role: "user" | "assistant"; text: string; tools: string[]; files: string[] }[] }>("/chat")
-      .then((r) => {
-        setMessages(
-          r.messages.map((m) => ({ ...m, tools: m.tools.map((t, i) => ({ id: String(i), label: t, status: "done" as const })) })),
-        );
-        setLoaded(true);
-      })
-      .catch(() => setLoaded(true));
-  }, [open, loaded]);
+    const show = (r: ChatHistory) =>
+      setMessages(r.messages.map((m) => ({ ...m, tools: m.tools.map((t, i) => ({ id: String(i), label: t, status: "done" as const })) })));
+    // This device's copy first, then the server's.
+    const copy = qc.getQueryData<ChatHistory>(chatHistory.queryKey);
+    if (copy) show(copy);
+    let gone = false;
+    qc.fetchQuery({ ...chatHistory, staleTime: 0, retry: false })
+      .then((r) => !gone && !sent.current && show(r))
+      .catch(() => {})
+      .finally(() => !gone && setLoaded(true));
+    return () => {
+      gone = true;
+    };
+  }, [open, loaded, qc]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
@@ -156,6 +161,7 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
     setInput("");
     setUploads([]);
     setBusy(true);
+    sent.current = true;
     setMessages((ms) => [
       ...ms,
       { role: "user", text: t, tools: [], files: files.map((f) => f.name) },
@@ -163,15 +169,12 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
     ]);
     let mutated = false;
     try {
-      const res = await fetch("/api/chat", {
+      const res = await request("/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: t, files }),
       });
-      if (!res.ok || !res.body) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.error ?? `Request failed (${res.status})`);
-      }
+      if (!res.body) throw new Error("No answer");
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buf = "";
@@ -206,6 +209,7 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
       patchLast((m) => ({ ...m, error: err instanceof Error ? err.message : "Something went wrong" }));
     } finally {
       setBusy(false);
+      void qc.prefetchQuery({ ...chatHistory, staleTime: 0 });
       if (mutated) {
         qc.invalidateQueries({ queryKey: ["items"] });
         qc.invalidateQueries({ queryKey: ["expenses"] });
@@ -215,6 +219,7 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
 
   async function reset() {
     await api("/chat/new", { method: "POST" });
+    qc.setQueryData<ChatHistory>(chatHistory.queryKey, { messages: [] });
     setMessages([]);
   }
 

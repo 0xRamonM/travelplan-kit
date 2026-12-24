@@ -1,6 +1,8 @@
 // Turning on push notifications for this device. On iPhone this only works in
 // the home-screen app (iOS 16.4+), and the permission prompt needs a tap.
 
+import { request } from "./api.js";
+
 export type PushState =
   | "unsupported" // browser can't do push at all
   | "needs-home-screen" // iPhone/iPad in Safari: add to Home Screen first
@@ -36,12 +38,11 @@ export async function enablePush(publicKey: string): Promise<PushState> {
   const sub =
     (await reg.pushManager.getSubscription()) ??
     (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyToBytes(publicKey) }));
-  const res = await fetch("/api/push/subscribe", {
+  await request("/push/subscribe", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(sub.toJSON()),
   });
-  if (!res.ok) throw new Error("Could not register this device");
   return "on";
 }
 
@@ -49,7 +50,7 @@ export async function disablePush(): Promise<PushState> {
   const reg = await navigator.serviceWorker.getRegistration();
   const sub = await reg?.pushManager.getSubscription();
   if (sub) {
-    await fetch("/api/push/unsubscribe", {
+    await request("/push/unsubscribe", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ endpoint: sub.endpoint }),

@@ -26,6 +26,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.135.0",
+    "@fontsource-variable/fredoka": "^5.3.1",
+    "@fontsource-variable/nunito": "^5.3.1",
     "@fullcalendar/core": "^6.1.22",
     "@fullcalendar/daygrid": "^6.1.22",
     "@fullcalendar/interaction": "^6.1.22",
@@ -33,6 +35,7 @@
     "@fullcalendar/react": "^6.1.22",
     "@fullcalendar/timegrid": "^6.1.22",
     "@hono/node-server": "^2.1.5",
+    "@simplewebauthn/server": "^14.2.1",
     "@tanstack/query-sync-storage-persister": "^5.104.4",
     "@tanstack/react-query": "^5.104.4",
     "@tanstack/react-query-persist-client": "^5.104.4",

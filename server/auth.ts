@@ -1,6 +1,7 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { and, eq, gt, lt, ne, sql } from "drizzle-orm";
+import type { SessionInfo } from "../shared/auth.js";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import type { Context } from "hono";
@@ -20,6 +21,11 @@ const MAX_FAILURES_PER_IP = 20;
 const MAX_STORED_FAILURES = 2000;
 const FAILURE_WINDOW_MIN = 15;
 export const MAX_PASSWORD_CHARS = 256;
+// An account with Face ID gets data only this long after its last approval or request.
+// The app locks itself sooner (2 minutes away) and tells the server when it does.
+const UNLOCKED_MS = 15 * 60000;
+// Adding or removing a passkey needs an approval this fresh.
+const VERIFIED_MS = 5 * 60000;
 
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
@@ -87,15 +93,36 @@ export async function login(c: Context, emailRaw: string, password: string) {
   if (!res.ok) return res;
   const { user } = res;
 
+  return { ok: true as const, session: await startSession(c, user, null) };
+}
+
+export const newChallenge = () => randomBytes(32).toString("base64url");
+
+/** A new, unlocked session, after a correct password or a verified passkey. */
+export async function startSession(c: Context, user: SessionUser, passkeyId: string | null): Promise<SessionInfo> {
   const token = randomBytes(32).toString("base64url");
-  const expiresAt = new Date(Date.now() + SESSION_DAYS * 86400000);
-  await db.insert(schema.sessions).values({ id: sha256(token), userId: user.id, expiresAt });
+  const now = Date.now();
+  const expiresAt = new Date(now + SESSION_DAYS * 86400000);
+  const challenge = newChallenge();
+  const old = getCookie(c, SESSION_COOKIE);
+  if (old) await db.delete(schema.sessions).where(eq(schema.sessions.id, sha256(old)));
+  await db.insert(schema.sessions).values({
+    id: sha256(token),
+    userId: user.id,
+    expiresAt,
+    passkeyId,
+    challenge,
+    unlockedUntil: new Date(now + UNLOCKED_MS),
+    verifiedAt: new Date(now),
+  });
   // Opportunistic cleanup; there are only two of us so this stays tiny.
   await db.delete(schema.sessions).where(lt(schema.sessions.expiresAt, new Date()));
-
   setSessionCookie(c, token, expiresAt);
-  return { ok: true as const, user: toSessionUser(user) };
+  return { user: toSessionUser(user), locked: false, passkeyIds: await passkeyIdsOf(user.id), challenge, fresh: true };
 }
+
+const passkeyIdsOf = async (userId: string) =>
+  (await db.select({ id: schema.passkeys.id }).from(schema.passkeys).where(eq(schema.passkeys.userId, userId))).map((p) => p.id);
 
 function setSessionCookie(c: Context, token: string, expiresAt: Date) {
   setCookie(c, SESSION_COOKIE, token, {
@@ -124,37 +151,110 @@ export async function logoutOthers(c: Context, userId: string): Promise<number> 
   return rows.length;
 }
 
-function toSessionUser(u: typeof schema.users.$inferSelect): SessionUser {
+function toSessionUser(u: SessionUser): SessionUser {
   return { id: u.id, email: u.email, name: u.name, color: u.color };
 }
 
-export async function currentUser(c: Context): Promise<SessionUser | null> {
+export type Session = {
+  id: string;
+  user: SessionUser;
+  passkeyId: string | null;
+  challenge: string | null;
+  verifiedAt: Date | null;
+  /** The account has Face ID and this device hasn't shown it lately */
+  locked: boolean;
+};
+
+export async function currentSession(c: Context): Promise<Session | null> {
   const token = getCookie(c, SESSION_COOKIE);
   if (!token) return null;
   const id = sha256(token);
-  const rows = await db
-    .select({ user: schema.users, expiresAt: schema.sessions.expiresAt })
+  const [row] = await db
+    .select({
+      user: schema.users,
+      session: schema.sessions,
+      hasPasskey: sql<boolean>`exists (select 1 from ${schema.passkeys} where ${schema.passkeys.userId} = ${schema.users.id})`,
+    })
     .from(schema.sessions)
     .innerJoin(schema.users, eq(schema.sessions.userId, schema.users.id))
     .where(and(eq(schema.sessions.id, id), gt(schema.sessions.expiresAt, new Date())))
     .limit(1);
-  const row = rows[0];
   if (!row) return null;
+  const now = Date.now();
+  const until = row.session.unlockedUntil?.getTime() ?? 0;
+  const locked = row.hasPasskey && until < now;
   // At most once a day, extend the session and refresh the cookie.
-  const fresh = Date.now() + SESSION_DAYS * 86400000;
-  if (fresh - row.expiresAt.getTime() > RENEW_AFTER_MS) {
+  const fresh = now + SESSION_DAYS * 86400000;
+  if (fresh - row.session.expiresAt.getTime() > RENEW_AFTER_MS) {
     const expiresAt = new Date(fresh);
     await db.update(schema.sessions).set({ expiresAt }).where(eq(schema.sessions.id, id));
     setSessionCookie(c, token, expiresAt);
   }
-  return toSessionUser(row.user);
+  // At most once a minute, note that the app is in use. The condition keeps a request that
+  // was already under way from undoing a lock.
+  if (row.hasPasskey && !locked && until - now < UNLOCKED_MS - 60000) {
+    await db
+      .update(schema.sessions)
+      .set({ unlockedUntil: new Date(now + UNLOCKED_MS) })
+      .where(and(eq(schema.sessions.id, id), gt(schema.sessions.unlockedUntil, new Date(now))));
+  }
+  const { passkeyId, challenge, verifiedAt } = row.session;
+  return { id, user: toSessionUser(row.user), passkeyId, challenge, verifiedAt, locked };
 }
 
-export type AppEnv = { Variables: { user: SessionUser } };
+export async function sessionInfo(s: Session): Promise<SessionInfo> {
+  return { user: s.user, locked: s.locked, passkeyIds: await passkeyIdsOf(s.user.id), challenge: s.challenge ?? (await replaceChallenge(s)), fresh: isFresh(s) };
+}
 
+/** Swap the session's challenge for a new one. */
+export async function replaceChallenge(s: Session): Promise<string> {
+  const challenge = newChallenge();
+  await db.update(schema.sessions).set({ challenge }).where(eq(schema.sessions.id, s.id));
+  return challenge;
+}
+
+/** Use up the challenge a Face ID approval signed. False if it was already used. */
+export async function spendChallenge(s: Session, patch: { passkeyId: string }): Promise<string | null> {
+  if (!s.challenge) return null;
+  const challenge = newChallenge();
+  const now = Date.now();
+  const done = await db
+    .update(schema.sessions)
+    .set({ ...patch, challenge, unlockedUntil: new Date(now + UNLOCKED_MS), verifiedAt: new Date(now) })
+    .where(and(eq(schema.sessions.id, s.id), eq(schema.sessions.challenge, s.challenge)))
+    .returning({ id: schema.sessions.id });
+  return done.length ? challenge : null;
+}
+
+export async function lockSession(s: Session) {
+  await db.update(schema.sessions).set({ unlockedUntil: null, verifiedAt: null }).where(eq(schema.sessions.id, s.id));
+}
+
+export type AppEnv = { Variables: { user: SessionUser; session: Session } };
+
+/** Signed in, but possibly locked: only for what the lock screen itself needs. */
+export const requireSession = createMiddleware<AppEnv>(async (c, next) => {
+  const session = await currentSession(c);
+  if (!session) return c.json({ error: "unauthorized" }, 401);
+  c.set("session", session);
+  c.set("user", session.user);
+  await next();
+});
+
+/** Signed in and unlocked: everything else. */
 export const requireUser = createMiddleware<AppEnv>(async (c, next) => {
-  const user = await currentUser(c);
-  if (!user) return c.json({ error: "unauthorized" }, 401);
-  c.set("user", user);
+  const session = await currentSession(c);
+  if (!session) return c.json({ error: "unauthorized" }, 401);
+  if (session.locked) return c.json({ error: "locked" }, 423);
+  c.set("session", session);
+  c.set("user", session.user);
+  await next();
+});
+
+const isFresh = (s: Session) => Date.now() - (s.verifiedAt?.getTime() ?? 0) < VERIFIED_MS;
+
+/** For changes a thief holding an unlocked phone must not be able to make. */
+export const requireFresh = createMiddleware<AppEnv>(async (c, next) => {
+  if (!isFresh(c.get("session"))) return c.json({ error: "Confirm it's you first", confirm: true }, 403);
   await next();
 });

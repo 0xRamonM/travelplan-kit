@@ -63,7 +63,7 @@ The passwords are printed once at the end. Keep them for the hand-over and don't
 Tell them in a few lines:
 
 - the app URL, and each person's email + password;
-- on each phone: open the URL in Safari/Chrome, sign in, **Add to Home Screen**, then open it from the home screen and turn notifications on in **Settings**;
+- on each phone: open the URL in Safari/Chrome, **Add to Home Screen**, open it from the home screen, sign in with your own account, turn on Face ID (save the passkey in Apple Passwords if asked), and turn notifications on in **Settings**;
 - they can change the trip any time in **Settings → Trip details**, and ask Pip to add things ("add our flight to Tokyo on 3 March");
 - optional next step: forwarding booking emails needs a domain and a free Resend account (README → Booking emails). Offer to walk them through it.
 

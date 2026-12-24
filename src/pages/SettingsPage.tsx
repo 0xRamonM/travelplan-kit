@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
 import { Bell, BellOff, ChevronDown, ScanFace, Smartphone } from "lucide-react";
 import { NOTIFY_CATEGORIES } from "../../shared/items.js";
-import { api, useBootstrap, useSaveMe } from "../lib/api.js";
+import { useQueryClient } from "@tanstack/react-query";
+import { api, useBootstrap, usePasskeys, useSaveMe } from "../lib/api.js";
+import { wasCancelled } from "../lib/passkey.js";
+import { providerName } from "../lib/providers.js";
+import { canAddPasskey, confirmFaceId, confirmPassword, lock, skipFaceId, useSession } from "../lib/session.js";
 import { disablePush, enablePush, pushState, type PushState } from "../lib/push.js";
 import { TripSettings } from "../components/TripSettings.js";
 import { PipMemorySection } from "../components/PipMemory.js";
@@ -133,6 +137,77 @@ function Appearance() {
   );
 }
 
+/** The app lock on this device, and every passkey that opens this account. */
+function FaceIdSection() {
+  const { protected: on } = useSession();
+  const { data: passkeys } = usePasskeys();
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const remove = async (id: string, current: boolean) => {
+    if (!confirm(current ? "Remove this device's Face ID? You'll be signed out here." : "Remove this Face ID? Devices that use it are signed out.")) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (!canAddPasskey()) {
+        if (on) await confirmFaceId();
+        else {
+          const password = prompt("Your login password");
+          if (!password) return;
+          await confirmPassword(password);
+        }
+      }
+      await api(`/passkeys/${id}`, { method: "DELETE" });
+      await qc.invalidateQueries({ queryKey: ["passkeys"] });
+    } catch (err) {
+      if (!wasCancelled(err)) setError(err instanceof Error ? err.message : "Something went wrong");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="flex flex-col gap-3 rounded-3xl border border-line bg-paper p-5 shadow-soft">
+      <div className="flex items-center gap-3">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-coral-soft text-coral">
+          <ScanFace size={20} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="font-display font-semibold">App lock</div>
+          <p className="text-sm text-ink-soft">
+            {on ? "Face ID or fingerprint, when the app opens and after 2 minutes away" : "Off on this device, so nothing is kept here for offline use"}
+          </p>
+        </div>
+        {on ? (
+          <Button size="sm" variant="soft" onClick={() => lock()}>
+            Lock now
+          </Button>
+        ) : (
+          <Button size="sm" needsNet onClick={() => skipFaceId(false)}>
+            Turn on
+          </Button>
+        )}
+      </div>
+      {passkeys?.map((p) => (
+        <div key={p.id} className="flex items-center gap-3 rounded-2xl bg-card/70 px-4 py-2.5">
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-semibold">{providerName(p.provider)}</div>
+            <div className="text-sm text-ink-soft">
+              {p.current ? "Used on this device" : p.lastUsedAt ? `Last used ${new Date(p.lastUsedAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : "Not used yet"}
+              {p.documents && ", opens Documents"}
+            </div>
+          </div>
+          <Button size="sm" variant="ghost" needsNet disabled={busy} onClick={() => void remove(p.id, p.current)}>
+            Remove
+          </Button>
+        </div>
+      ))}
+      {error && <p role="alert" className="text-sm font-semibold text-danger">{error}</p>}
+    </section>
+  );
+}
+
 /** For a lost phone or a browser you forgot to sign out of. */
 function SignOutOthers() {
   const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle");
@@ -212,13 +287,7 @@ export function SettingsPage({ onLogout }: { onLogout: () => void }) {
 
       <Appearance />
 
-      <a href="#faceid-test" className="flex items-center gap-3 rounded-3xl border border-line bg-paper px-5 py-4 shadow-soft">
-        <span className="min-w-0 flex-1">
-          <span className="block font-display font-semibold">Face ID test</span>
-          <span className="block text-sm text-ink-soft">Checks this phone before the app lock is built</span>
-        </span>
-        <ScanFace size={20} className="text-ink-soft" />
-      </a>
+      <FaceIdSection />
 
       <PipMemorySection />
 

@@ -1,15 +1,16 @@
 import { ChevronRight, FolderLock } from "lucide-react";
-import { unlockWithPasskey, useVault } from "../lib/vault.js";
+import { unlock, useVault } from "../lib/vault.js";
 import { cx } from "./ui.js";
 
 /** The way into Documents on a phone, right under the calendar. */
 export function DocumentsCard({ className }: { className?: string }) {
-  const { vault, docs, unlocked, passkey } = useVault();
+  const { mine, members, docs, unlocked } = useVault();
+  const asking = Boolean(mine?.vaultKey) && members.some((m) => !m.approved);
   const n = docs.length;
   const saved = docs.filter((d) => d.saved).length;
   const open = () => {
-    // Ask for Face ID on this same tap; if it's cancelled, the page offers the passphrase.
-    if (passkey && !unlocked) void unlockWithPasskey().catch(() => {});
+    // Ask for Face ID on this same tap; if it's cancelled, the page has a button.
+    if (mine?.vaultKey && !unlocked) void unlock().catch(() => {});
     window.location.hash = "documents";
   };
   return (
@@ -20,7 +21,7 @@ export function DocumentsCard({ className }: { className?: string }) {
       <span className="min-w-0 flex-1">
         <span className="block font-display text-lg font-semibold leading-tight">Documents</span>
         <span className="block text-sm text-ink-soft">
-          {!vault || !n ? "Passports, insurance and other papers" : saved === n ? `${n} saved, ready offline` : `${n} saved, ${saved} ready offline`}
+          {asking ? <span className="font-semibold text-coral">Someone is asking for access</span> : !n ? "Passports, insurance and other papers" : saved === n ? `${n} saved, ready offline` : `${n} saved, ${saved} ready offline`}
         </span>
       </span>
       <ChevronRight size={20} className="shrink-0 text-ink-faint" />
