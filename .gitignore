@@ -5,6 +5,8 @@ dist
 !.env.example
 .vercel
 *.log
+# Diary files during local development
+.data
 .DS_Store
 
 # Added by the Neon/Vercel CLI, local only

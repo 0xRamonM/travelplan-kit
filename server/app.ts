@@ -63,6 +63,7 @@ import {
   uploadChatFile,
 } from "./agent/chat.js";
 import { documentRoutes } from "./documents.js";
+import { diaryRoutes } from "./diary.js";
 import { waitUntil } from "@vercel/functions";
 import { bareAddress, verifyWebhook, type ReceivedEvent } from "./inbound/resend.js";
 import { htmlToText } from "./inbound/extract.js";
@@ -353,6 +354,7 @@ app.delete("/expenses/:id{[0-9a-fA-F-]{36}}", async (c) =>
 
 app.route("/passkeys", passkeyRoutes);
 app.route("/documents", documentRoutes);
+app.route("/diary", diaryRoutes);
 
 app.get("/rates", async (c) => {
   const trip = await getTrip();

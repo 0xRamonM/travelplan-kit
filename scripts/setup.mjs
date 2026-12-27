@@ -123,6 +123,14 @@ if (keys.has("DATABASE_URL")) {
   console.log("  Created and connected.");
 }
 
+step("Diary photos and recordings (private Vercel Blob)");
+if (keys.has("BLOB_STORE_ID") || keys.has("BLOB_READ_WRITE_TOKEN")) {
+  console.log("  Already connected.");
+} else {
+  const blob = vercel(["blob", "create-store", `${project}-diary`, "--access", "private", "--yes"], { allowFail: true });
+  console.log(blob.ok ? "  Created and connected." : `  ! Couldn't create it (${blob.out.trim().split("\n").pop()}).\n    Everything else works; the diary can't keep photos until you do (README → Diary).`);
+}
+
 // ── 4. Secrets ──────────────────────────────────────────────────────────────
 step("Environment variables");
 keys = envKeys();

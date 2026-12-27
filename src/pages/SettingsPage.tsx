@@ -70,7 +70,7 @@ function DevicePush() {
           <div className="font-display font-semibold">This device</div>
           <p className="text-sm text-ink-soft">
             {state === null && "Checking…"}
-            {state === "on" && "Notifications are on. Reminders arrive around 9:00 your local time."}
+            {state === "on" && "Notifications are on. Reminders arrive around 9:00 your local time, the diary one in the evening."}
             {state === "off" && "Notifications are off on this device."}
             {state === "denied" &&
               "Notifications are blocked for this app. Turn them on in your phone's Settings → Notifications → Travel Plan, then come back."}
@@ -251,7 +251,7 @@ export function SettingsPage({ onLogout }: { onLogout: () => void }) {
       <div>
         <h2 className="squiggle inline-block font-display text-2xl font-semibold">Notifications</h2>
         <p className="mt-1 text-sm text-ink-soft">
-          Reminders arrive around 9:00 wherever your phone is. You each get them on every device you turn them on.
+          Reminders arrive around 9:00 wherever your phone is. The diary one comes in the evening, only if nobody has added to that day. You each get them on every device you turn them on.
         </p>
       </div>
 

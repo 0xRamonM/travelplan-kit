@@ -365,3 +365,48 @@ export const documentParts = pgTable(
   },
   (t) => [primaryKey({ columns: [t.documentId, t.part] })],
 );
+
+// ---- Diary (server/diary.ts) ----
+
+/** What each person typed for a day. */
+export const diaryNotes = pgTable(
+  "diary_notes",
+  {
+    day: date("day").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    text: text("text").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.userId] })],
+);
+
+/** Photos and voice notes. The files are in private storage (server/files.ts), named by id. */
+export const diaryMedia = pgTable(
+  "diary_media",
+  {
+    // Chosen by the phone, so sending the same one twice adds it once
+    id: uuid("id").primaryKey(),
+    day: date("day").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    type: text("type").notNull(),
+    size: integer("size").notNull(),
+    width: integer("width"),
+    height: integer("height"),
+    seconds: integer("seconds"),
+    peaks: jsonb("peaks").$type<number[]>().notNull().default([]),
+    // A small copy of a photo, for the wall
+    small: bytea("small"),
+    state: text("state").notNull().default("ready"),
+    attempts: integer("attempts").notNull().default(0),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    transcript: text("transcript"),
+    text: text("text").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("diary_media_day").on(t.day)],
+);

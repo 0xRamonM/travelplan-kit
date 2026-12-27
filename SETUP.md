@@ -69,6 +69,8 @@ Tell them in a few lines:
 
 ## Later requests
 
+- **Forgotten password:** the person runs `npm run user:password:live` themselves, picks the account and types a new one.
 - **Add a traveller / reset a password:** `vercel env pull .env`, then `npm run user:create -- <email> <Name>` (asks for the password; or pass `NEW_USER_PASSWORD=...`).
+- **Diary voice notes to text:** they create an ElevenLabs API key with Speech to Text access and add it themselves in Vercel as `ELEVENLABS_API_KEY` (Production, Sensitive). Then redeploy. Without it, recordings are kept and play fine.
 - **Booking emails:** README → Booking emails. After they've created the Resend webhook and API key, set the env vars with `vercel env add` and redeploy (`vercel deploy --prod`).
 - **Change the trip:** Settings → Trip details in the app, or `npm run trip:set -- --help`-style flags (see `scripts/trip-set.ts`).

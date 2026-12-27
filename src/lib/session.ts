@@ -373,3 +373,9 @@ export async function writeLocal(name: string, value: unknown): Promise<void> {
 
 export const localNames = () => (localKey ? store.keys("sealed").catch(() => []) : Promise.resolve([]));
 export const removeLocal = (name: string) => store.del("sealed", name).catch(() => {});
+
+/** Encrypt or read a file kept elsewhere on this device (photos, recordings). Null without the key. */
+export const sealLocal = async (name: string, data: Bytes) => (localKey ? seal(localKey, data, labels.local(name)) : null);
+export const openLocal = async (name: string, sealed: Bytes) => (localKey ? open(localKey, sealed, labels.local(name)).catch(() => null) : null);
+/** The key is in memory: what's saved now ends up on this device. */
+export const holdsKey = () => localKey !== null;

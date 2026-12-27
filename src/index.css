@@ -15,6 +15,7 @@
   --color-line: #efe3d3;
   --color-coral: #ff8f7a;
   --color-coral-soft: #ffe3d3;
+  --color-coral-text: #c8543d; /* coral, dark enough to read as small text */
   --color-sun: #ffd36e;
 
   /* surfaces and text that flip in dark mode */
@@ -82,6 +83,7 @@ body,
   --color-ink-faint: #7d7280;
   --color-line: #3d3442;
   --color-coral-soft: #4a2d2b;
+  --color-coral-text: #ffa593;
   --color-on-ink: #1d1820;
   --color-cream-deep: #2c2530;
   --color-today: #3a3120;

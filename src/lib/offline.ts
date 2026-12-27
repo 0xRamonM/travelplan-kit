@@ -4,7 +4,9 @@ import { useEffect } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { PersistedClient, Persister } from "@tanstack/react-query-persist-client";
 import type { InboxEmail } from "../../shared/items.js";
+import type { DiaryResponse } from "../../shared/diary.js";
 import { api, chatHistory } from "./api.js";
+import { copyDiaryFiles, diaryQuery } from "./diary.js";
 import { localNames, readLocal, removeLocal, writeLocal } from "./session.js";
 import { syncDocuments } from "./vault.js";
 
@@ -58,8 +60,11 @@ function copyEverything(qc: QueryClient) {
     await Promise.all([
       ...EVERYTHING.map((path) => qc.prefetchQuery({ queryKey: [path.slice(1)], queryFn: () => api(path), staleTime: 60_000 })),
       qc.prefetchQuery({ ...chatHistory, staleTime: 60_000 }),
+      qc.prefetchQuery({ ...diaryQuery, staleTime: 60_000 }),
       syncDocuments(),
     ]);
+    // Photos can take a while; the rest doesn't wait for them.
+    void copyDiaryFiles(qc.getQueryData<DiaryResponse>(["diary"])).catch(() => {});
     const emails = qc.getQueryData<InboxEmail[]>(["inbox"]);
     if (!emails) return;
     const have = new Set(await localNames());

@@ -74,7 +74,7 @@ export function LockScreen() {
         <Button
           variant="ghost"
           size="sm"
-          onClick={() => confirm("Sign out? The copy of the trip on this device is removed.") && void signOut()}
+          onClick={() => confirm("Sign out? The copy of the trip on this device is removed, with any diary entries not uploaded yet.") && void signOut()}
         >
           Sign out
         </Button>

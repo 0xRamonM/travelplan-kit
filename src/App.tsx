@@ -1,19 +1,21 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
-import { CalendarDays, FolderLock, Inbox, Lightbulb, PanelLeftClose, PanelLeftOpen, PiggyBank, Settings2 } from "lucide-react";
+import { BookHeart, CalendarDays, FolderLock, Inbox, Lightbulb, PanelLeftClose, PanelLeftOpen, PiggyBank, Settings2 } from "lucide-react";
 import { useBootstrap, useChecklists, useDeadlines, useItems, useNotifications, useSaveMe, type Bootstrap } from "./lib/api.js";
 import { useOnline } from "./lib/network.js";
 import { fmtDate } from "./lib/format.js";
 import { nightsBetween } from "../shared/time.js";
 import { LoginPage } from "./pages/LoginPage.js";
 import { CalendarPage } from "./pages/CalendarPage.js";
+import { DiaryPage } from "./pages/DiaryPage.js";
 import { IdeasPage } from "./pages/IdeasPage.js";
 import { BudgetPage } from "./pages/BudgetPage.js";
 import { InboxPage } from "./pages/InboxPage.js";
 import { DocumentsPage } from "./pages/DocumentsPage.js";
 import { encryptedPersister, useOfflineCopy } from "./lib/offline.js";
 import { signOut, skipFaceId, useSession } from "./lib/session.js";
+import { unsent, useDiarySync } from "./lib/diary.js";
 import { loadDocuments } from "./lib/vault.js";
 import { FaceIdSetup, LockScreen } from "./pages/LockScreen.js";
 import { ChatPanel } from "./components/ChatPanel.js";
@@ -21,9 +23,10 @@ import { SettingsPage } from "./pages/SettingsPage.js";
 import { ForwardAddress } from "./components/ForwardAddress.js";
 import { Avatar, Sheet, cx } from "./components/ui.js";
 
-type Tab = "calendar" | "ideas" | "budget" | "documents" | "inbox" | "settings";
+type Tab = "calendar" | "diary" | "ideas" | "budget" | "documents" | "inbox" | "settings";
 const TABS: { id: Tab; label: string; icon: typeof CalendarDays }[] = [
   { id: "calendar", label: "Calendar", icon: CalendarDays },
+  { id: "diary", label: "Diary", icon: BookHeart },
   { id: "ideas", label: "Ideas", icon: Lightbulb },
   { id: "budget", label: "Budget", icon: PiggyBank },
   { id: "documents", label: "Documents", icon: FolderLock },
@@ -69,7 +72,7 @@ function OfflineBanner({ syncedAt }: { syncedAt: number }) {
   return (
     <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-2xl border border-dashed border-ink/20 bg-card/80 px-4 py-2 text-sm">
       <span className="font-bold">Offline · last synced {when}</span>
-      <span className="text-ink-soft">View only; changes need a connection.</span>
+      <span className="text-ink-soft">The diary saves for later; other changes need a connection.</span>
     </div>
   );
 }
@@ -111,6 +114,7 @@ function Shell() {
   const tabs = narrow ? TABS.filter((t) => t.id !== "budget" && t.id !== "documents") : TABS;
   // Everything, on this device, for when there's no signal
   useOfflineCopy(online);
+  useDiarySync(online);
   useEffect(() => void loadDocuments(), []);
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -228,11 +232,12 @@ function Shell() {
 
         <main className="flex-1">
           {tab === "calendar" && <CalendarPage />}
+          {tab === "diary" && <DiaryPage />}
           {tab === "ideas" && <IdeasPage />}
           {tab === "budget" && (narrow ? <CalendarPage /> : <BudgetPage />)}
           {tab === "documents" && <DocumentsPage onBack={() => go("calendar")} />}
           {tab === "inbox" && <InboxPage />}
-          {tab === "settings" && <SettingsPage onLogout={() => void signOut()} />}
+          {tab === "settings" && <SettingsPage onLogout={() => (!unsent() || confirm("Some diary entries on this phone haven't been uploaded yet. Sign out and lose them?")) && void signOut()} />}
         </main>
       </div>
 
@@ -249,7 +254,7 @@ function Shell() {
 
       {/* Phone tab bar */}
       <nav className="fixed inset-x-0 bottom-0 z-50 border-t border-line bg-paper/95 backdrop-blur pb-safe sm:hidden">
-        <div className="grid h-[60px] grid-cols-4">
+        <div className="grid h-[60px] grid-cols-5">
           {tabs.map((t) => (
             <button
               key={t.id}

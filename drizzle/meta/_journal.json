@@ -85,6 +85,13 @@
       "when": 1798126174812,
       "tag": "0011_access_certificates",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798325029885,
+      "tag": "0012_diary",
+      "breakpoints": true
     }
   ]
 }

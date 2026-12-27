@@ -4,12 +4,13 @@ A shared trip planner for you and your travel partner(s), built for a long trip 
 
 - **Calendar** of flights, stays, car rentals and plans, with time zones handled per end of each booking.
 - **Ideas jar** per trip week, and a **budget** page (who paid what, by category, in any currency).
+- **Diary:** a shared page per day with photos, voice notes that Pip writes down, and where you were. Works with no signal.
 - **Pip**, a Claude-powered travel buddy that reads and edits the itinerary, reads attachments you drop in and searches the web.
 - **Forward booking emails** and they land on the calendar by themselves, with cancellation and payment deadlines pulled out.
 - **Reminders** as push notifications at 9:00 on each phone: deadlines, flight check-in, nights with no place to stay, and entry/visa checklists before each new country.
 - **Documents:** passports, insurance and visas, encrypted on the phone before upload and readable with no signal.
 - **Locked with Face ID** or a fingerprint, with an account each.
-- **Works offline** (read-only): the whole trip is kept on the phone, encrypted. Installs as a home-screen app.
+- **Works offline:** the whole trip is kept on the phone, encrypted. Diary entries made with no signal upload later; other changes need a connection. Installs as a home-screen app.
 
 Only the people you create accounts for can sign in; there's no public sign-up.
 
@@ -122,6 +123,17 @@ Photos and PDFs (up to 20 MB each, 200 MB in total) under the calendar on a phon
 
 Pip has no access to documents.
 
+## Diary
+
+One page per day, shared by everyone on the trip. Each person can add up to 3 photos, 3 voice notes of up to 2 minutes and some text, to today or to any past day.
+
+- **Voice notes:** [ElevenLabs](https://elevenlabs.io) Scribe writes down what was said (`ELEVENLABS_API_KEY`, about $0.20 per hour of audio), then Claude turns the ramble into readable text in the same words and language. The recording and the word-for-word version are kept. Without the key, recordings are saved and can be played, just not written down; adding the key later catches up.
+- **Photos** are shrunk to 1800 px on the phone, which also removes the location a camera stores in them.
+- **Storage:** files go to a private Vercel Blob store, read only through the app after signing in. `scripts/setup.mjs` creates it; by hand it's `vercel blob create-store <name> --access private --yes`. The free plan holds 1 GB, roughly 2,000 photos. Locally, files go to `.data/`.
+- **No signal:** entries are encrypted on the phone and sent once there's a connection, with the app open. This needs Face ID on the device; without it, adding needs a connection.
+- **Privacy:** unlike Documents, the diary isn't end-to-end encrypted, because the server has to hear a recording to write it down. Recordings go to ElevenLabs and the text to Anthropic.
+- **Evening reminder:** one per person between 20:00 and 23:00, only on trip days nobody has added to. Turn it off in Settings.
+
 ## Booking emails (Resend Inbound)
 
 You forward a confirmation to e.g. `trips@in.yourdomain.com`. Resend receives it and POSTs an `email.received` event to `/api/inbound/resend`. The webhook:
@@ -180,8 +192,11 @@ Locally, `npm run inbound:test -- --from you@example.com` signs a sample event a
 |---|---|
 | **Settings → Trip details** (or `npm run trip:set`) | Trip name, dates (end can stay open), destinations, passport country, home currency |
 | `npm run user:create` | Accounts (create or reset password) |
+| `npm run user:password` | Reset a forgotten password: pick the account, type a new one (`user:password:live` for the deployed app) |
 | `AGENT_MODEL` env | Pip's model, default `claude-opus-5-5` |
 | `INBOUND_MODEL` env | Email-reading model, default `claude-haiku-5-5` |
+| `ELEVENLABS_API_KEY` env | Turns diary voice notes into text (optional) |
+| `ELEVENLABS_MODEL`, `DIARY_MODEL` env | Transcription model, default `scribe_v3`; the model that tidies it, default Pip's |
 | `DEFAULT_TZ` env | Fallback time zone for reminders before a phone reports one, default `UTC` |
 
 ## How it fits together
@@ -193,6 +208,7 @@ api/index.ts            Vercel Function entry → server/app.ts (Hono)
 server/agent/           Pip: system prompt, tools, streaming chat
 server/inbound/         Resend webhook, email → bookings extraction, inbox
 server/documents.ts     encrypted documents (stores sealed bytes only)
+server/diary.ts         diary API; files.ts stores photos and recordings, transcribe.ts writes voice notes down
 server/notify/          reminder engine, entry checklists, Web Push
 server/schema.ts        Drizzle schema (migrations in drizzle/)
 shared/                 types and helpers used by both sides

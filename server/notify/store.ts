@@ -1,5 +1,5 @@
 // Deadlines, notifications, checklists and push subscriptions: storage only.
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "../db.js";
 import { DEADLINE_KINDS, type AppNotification, type Checklist, type Deadline } from "../../shared/items.js";
@@ -88,7 +88,8 @@ export async function listNotifications(userId: string): Promise<AppNotification
   const rows = await db
     .select()
     .from(schema.notifications)
-    .where(eq(schema.notifications.userId, userId))
+    // The diary nudge is only a push: a missed evening shouldn't wait in the alerts.
+    .where(and(eq(schema.notifications.userId, userId), ne(schema.notifications.kind, "diary")))
     .orderBy(desc(schema.notifications.createdAt))
     .limit(60);
   return rows.map(toNotification);

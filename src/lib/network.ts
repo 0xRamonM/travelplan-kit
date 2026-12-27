@@ -8,6 +8,17 @@ let requestsFailing = false;
 const listeners = new Set<() => void>();
 
 const isOnline = () => navigator.onLine && !requestsFailing;
+export const isOnlineNow = isOnline;
+/** Runs once, the next time there's a connection. Returns a way to cancel. */
+export function onOnline(fn: () => void): () => void {
+  const check = () => {
+    if (!isOnline()) return;
+    listeners.delete(check);
+    fn();
+  };
+  listeners.add(check);
+  return () => void listeners.delete(check);
+}
 const emit = () => {
   // Paused queries resume (and refetch) as soon as we're back.
   onlineManager.setOnline(isOnline());

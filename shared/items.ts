@@ -282,6 +282,7 @@ export const NOTIFY_CATEGORIES = [
   { id: "entry", label: "Entry requirements", hint: "Visa waivers 30 and 7 days ahead; arrival cards when they open" },
   { id: "checkin", label: "Flight check-in", hint: "The day before each flight" },
   { id: "gaps", label: "Nights without a stay", hint: "Only for the coming week: 7 days and 1 day before" },
+  { id: "diary", label: "Diary", hint: "Around 8 in the evening, only if nobody has added that day yet" },
 ] as const;
 export type NotifyCategory = (typeof NOTIFY_CATEGORIES)[number]["id"];
 

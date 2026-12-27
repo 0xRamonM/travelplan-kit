@@ -11,9 +11,12 @@ import { entryNote, stepsFor } from "./entry.js";
 import { createNotification, listChecklists, listDeadlines, type NewNotification } from "./store.js";
 import { pushToUser } from "./push.js";
 import { backfillEmailDeadlines } from "../inbound/inbox.js";
+import { diaryHasDay, writeDownWaiting } from "../diary.js";
 
 const SEND_FROM_HOUR = 9;
 const SEND_UNTIL_HOUR = 21;
+const DIARY_FROM_HOUR = 20;
+const DIARY_UNTIL_HOUR = 23;
 const CHECKLIST_HORIZON_DAYS = 45;
 const NOTE_HORIZON_DAYS = 30;
 const FALLBACK_TZ = process.env.DEFAULT_TZ || "UTC";
@@ -244,7 +247,19 @@ const PUSH_TEXT: Record<NotifyCategory, string> = {
   checkin: "Check-in is open for something tomorrow. Open the app to see it.",
   gaps: "There are nights with no place to stay yet. Open the app to see them.",
   entry: "There's an entry requirement to take care of. Open the app to see it.",
+  diary: "How was today? A photo and a few words are enough.",
 };
+
+/** One quiet evening nudge, only for a day of the trip that nobody has added to. */
+async function remindDiary(u: { id: string; notifyPrefs: Record<string, boolean> | null }, trip: Trip, local: { date: string; hour: number }) {
+  if (local.hour < DIARY_FROM_HOUR || local.hour >= DIARY_UNTIL_HOUR || u.notifyPrefs?.diary === false) return false;
+  if (local.date < trip.startDate || (trip.endDate && local.date > trip.endDate)) return false;
+  if (await diaryHasDay(local.date)) return false;
+  const row = await createNotification(u.id, { key: `diary:${local.date}`, kind: "diary", title: "Diary", body: PUSH_TEXT.diary, url: "/#diary" });
+  if (!row) return false;
+  await pushToUser(u.id, { title: "Travel Plan", body: PUSH_TEXT.diary, url: "/#diary", tag: row.key }, row.id);
+  return true;
+}
 
 // ---- The tick ----
 
@@ -256,6 +271,12 @@ export async function tick(now = new Date()) {
   });
   if (backfilled) log.push(`back-filled deadlines for ${backfilled} email(s)`);
 
+  const written = await writeDownWaiting().catch((err) => {
+    console.error("diary: catching up on voice notes failed", err instanceof Error ? err.message : err);
+    return 0;
+  });
+  if (written) log.push(`wrote down ${written} voice note(s)`);
+
   const [trip, items, deadlines, users] = await Promise.all([getTrip(), listItems(), listDeadlines(), db.select().from(schema.users)]);
   await syncChecklists(trip, users.length, items, localParts(now, users[0]?.tz || FALLBACK_TZ).date);
   const checklists = await listChecklists();
@@ -264,6 +285,7 @@ export async function tick(now = new Date()) {
 
   for (const u of users) {
     const local = localParts(now, u.tz || FALLBACK_TZ);
+    if (await remindDiary(u, trip, local)) log.push(`${u.name}: diary`);
     if (local.hour < SEND_FROM_HOUR || local.hour >= SEND_UNTIL_HOUR) continue;
     const reminders = [
       ...deadlineReminders(deadlines, byId, names, local.date),
