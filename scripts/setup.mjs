@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // One-shot self-hosting setup on Vercel: project, Neon database, secrets, tables, accounts,
-// the trip, the hourly reminder job on GitHub, and the first production deploy.
+// the trip, and the first production deploy (which also starts the hourly reminders).
 // Safe to run again: each step checks what already exists and skips it.
 //
 // Usage (from the repo root, after `npm install`):
@@ -15,7 +15,7 @@
 // Prints the site URL and each person's password (once) at the end.
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { parseArgs } from "node:util";
 
@@ -81,7 +81,6 @@ const who = vercel(["whoami"], { allowFail: true });
 if (!who.ok) fail("The Vercel CLI isn't logged in. Run `vercel login`, then run this again.");
 console.log(`  Vercel account: ${(who.stdout.trim() || who.out.trim()).split("\n").pop()}`);
 if (!existsSync("node_modules/web-push")) fail("Dependencies are missing. Run `npm install` first.");
-const hasGh = spawnSync("gh", ["auth", "status"], { stdio: "ignore" }).status === 0;
 
 // ── 1. Project ──────────────────────────────────────────────────────────────
 step(`Linking Vercel project "${project}"`);
@@ -196,21 +195,6 @@ step("Deploying to production (takes about a minute)");
 const deploy = vercel(["deploy", "--prod", "--yes"]);
 const inspect = vercel(["projects", "inspect", project], { allowFail: true }).out;
 const domain = inspect.match(/https:\/\/[a-z0-9.-]+\.vercel\.app/)?.[0] || deploy.out.match(/https:\/\/\S+\.vercel\.app/g)?.pop();
-
-// ── 7. Hourly reminders (GitHub Actions) ────────────────────────────────────
-step("Hourly reminders (GitHub Actions)");
-const env = Object.fromEntries(readFileSync(".env", "utf8").split("\n").map((l) => l.match(/^([A-Z_]+)="?(.*?)"?$/)).filter(Boolean).map((m) => [m[1], m[2]]));
-if (!hasGh || !remote || !domain) {
-  console.log("  Skipped (needs the GitHub CLI logged in, a GitHub remote and the site URL).\n" +
-    "  To switch reminders on later: in the GitHub repo, add the variable APP_URL (your site URL) and the secret\n" +
-    "  CRON_SECRET (same value as in Vercel) under Settings → Secrets and variables → Actions.");
-} else if (!env.CRON_SECRET) {
-  console.log("  Skipped: CRON_SECRET isn't in the pulled .env. Set it on GitHub by hand (see README → Reminders).");
-} else {
-  const v = spawnSync("gh", ["variable", "set", "APP_URL", "--body", domain], { stdio: "inherit" });
-  const s = spawnSync("gh", ["secret", "set", "CRON_SECRET", "--body", env.CRON_SECRET], { stdio: "inherit" });
-  console.log(v.status === 0 && s.status === 0 ? "  On: the Reminders workflow pings the app every hour." : "  Couldn't set them; see README → Reminders.");
-}
 
 console.log(`
 ✓ Done.

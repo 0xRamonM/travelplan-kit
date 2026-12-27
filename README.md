@@ -32,7 +32,7 @@ It asks you a few things in one message (who's travelling, the trip's name and d
 - creates the Vercel project and the Neon database,
 - generates the secrets (session, push keys, cron),
 - creates the tables, your accounts and the trip,
-- deploys, and switches on the hourly reminder job.
+- deploys, which also starts the hourly reminders.
 
 At the end you get the app URL and a password for each traveller. If you've already cloned the repo, run `/setup` inside it, or just say "make this work".
 
@@ -56,7 +56,7 @@ Booking-email forwarding needs a domain and a free Resend account, so it's a sep
 4. **Env vars** (Settings → Environment Variables). All of them are listed in [`.env.example`](.env.example):
    - `ANTHROPIC_API_KEY` from [console.anthropic.com](https://console.anthropic.com/settings/keys)
    - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` from `npx web-push generate-vapid-keys`, and `VAPID_SUBJECT=mailto:you@example.com`
-   - `CRON_SECRET`: a long random string (`openssl rand -hex 32`)
+   - `CRON_SECRET`: a long random string (`openssl rand -hex 32`); Vercel sends it when it triggers the hourly reminders, and without it none go out
 5. **Deploy.** The build runs the migrations, then `vite build`.
 6. **Accounts and trip,** against the production database (`vercel env pull .env` first):
    ```bash
@@ -65,8 +65,7 @@ Booking-email forwarding needs a domain and a free Resend account, so it's a sep
    npm run trip:set -- --name "Japan 2027" --start 2027-03-01 --destinations "Japan and South Korea" --passport ES
    ```
    Running `user:create` again for the same email resets that password. Trip details can also be changed in the app under **Settings → Trip details**.
-7. **Reminders:** in the GitHub repo, Settings → Secrets and variables → Actions: add the variable `APP_URL` (your app's URL) and the secret `CRON_SECRET` (same value as in Vercel). The **Reminders** workflow then pings the app hourly; without them it's skipped.
-8. **On each phone:** open the app, sign in, Share → **Add to Home Screen**, then turn notifications on in **Settings**.
+7. **On each phone:** open the app, sign in, Share → **Add to Home Screen**, then turn notifications on in **Settings**.
 
 After that, pushing to `main` deploys to production and every PR gets a preview URL. GitHub Actions runs typecheck and build on each PR.
 
@@ -184,7 +183,7 @@ Locally, `npm run inbound:test -- --from you@example.com` signs a sample event a
 - **Entry requirements:** 45 days before a flight into a new country, a checklist appears with official links only. Curated steps exist for EU/EEA passports in New Zealand, Australia, Japan and the Philippines (`server/notify/entry.ts`, contributions welcome); elsewhere it links your government's travel advice. Claude adds a short web-checked note for your passport. Set the passport under **Settings → Trip details**; your home country is skipped.
 - **Also:** flight check-in the day before, and nights without a stay in the coming week.
 - **Delivery:** around 9:00 on each person's phone (the app reports the phone's time zone). Turn notifications on in **Settings** per device; on iPhone that only works from the home-screen app (iOS 16.4+).
-- **Scheduler:** `.github/workflows/reminders.yml` calls `POST /api/cron/tick` hourly with `CRON_SECRET`. Run it by hand from the Actions tab.
+- **Scheduler:** Vercel Cron calls `/api/cron/tick` with `CRON_SECRET` once within every hour. The free plan only allows jobs that run once a day, so `vercel.json` lists 24, one per hour. Run it by hand with `vercel crons run /api/cron/tick`.
 
 ## Configuration reference
 

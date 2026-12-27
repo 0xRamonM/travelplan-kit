@@ -172,15 +172,16 @@ app.post("/inbound/resend", async (c) => {
   return c.json({ ok: true, id: r.id, duplicate: r.duplicate ?? false });
 });
 
-// Hourly trigger from GitHub Actions (free plan schedules), authenticated by CRON_SECRET.
-app.post("/cron/tick", async (c) => {
+// Hourly trigger from Vercel Cron, which sends CRON_SECRET as a bearer token. vercel.json lists
+// 24 daily jobs, one per hour, because the free plan only allows jobs that run once a day.
+app.get("/cron/tick", async (c) => {
   const secret = process.env.CRON_SECRET;
   const given = c.req.header("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
   if (!secret || given.length !== secret.length || !timingSafeEqual(Buffer.from(given), Buffer.from(secret))) {
     return c.json({ error: "unauthorized" }, 401);
   }
   const log = await tick();
-  // Counts only: the caller is a CI job, and its logs shouldn't hold names or plans.
+  // Counts only: the caller doesn't need more, and logs shouldn't hold names or plans.
   return c.json({ ok: true, events: log.length });
 });
 

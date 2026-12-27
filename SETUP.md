@@ -19,7 +19,7 @@ cd <project>
 npm install
 ```
 
-`<project>` is a short lowercase slug, e.g. `mia-leo-japan`. It also becomes the Vercel project and the URL `<project>.vercel.app`. Keep the repo private: it will hold their GitHub Actions secret for reminders. Never push to the template itself.
+`<project>` is a short lowercase slug, e.g. `mia-leo-japan`. It also becomes the Vercel project and the URL `<project>.vercel.app`. Keep the repo private: it is where their own changes will live. Never push to the template itself.
 
 ## 2. Ask (one message, then wait)
 
@@ -56,7 +56,7 @@ The passwords are printed once at the end. Keep them for the hand-over and don't
 
 - `curl -s -o /dev/null -w "%{http_code}" <app>/` returns 200.
 - `curl -s <app>/api/bootstrap -o /dev/null -w "%{http_code}"` returns 401 (the API is up and requires a login).
-- `gh variable list` shows `APP_URL` and `gh secret list` shows `CRON_SECRET` (reminders on). If the script skipped this step, set them as its output says.
+- `vercel crons run /api/cron/tick` succeeds (reminders on). `vercel crons list` shows the 24 jobs, one per hour.
 
 ## 5. Hand over
 
