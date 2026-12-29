@@ -16,4 +16,4 @@ export function tripWeeks(tripStart: string, through: string): TripWeek[] {
   return weeks;
 }
 
-export { countryForTz } from "./countries.js";
+export { countryForRoute, countryForTz } from "./countries.js";

@@ -16,7 +16,8 @@ import {
   updateItem,
 } from "../data.js";
 import { getRates } from "../rates.js";
-import { addDeadline, deadlineInputSchema, listDeadlines, setDeadlineStatus } from "../notify/store.js";
+import { addDeadline, deadlineInputSchema, listDeadlines, markChecklistStep, setDeadlineStatus } from "../notify/store.js";
+import { entryStatus, sentReminders } from "../notify/overview.js";
 import { spendLines, summarize } from "../../shared/budget.js";
 import { ITEM_STATUSES, ITEM_TYPES, type Item } from "../../shared/items.js";
 
@@ -132,7 +133,7 @@ export const TOOLS = [
   }),
   def({
     name: "add_deadline",
-    description: "Add a dated action to a booking: free_cancellation (last free-cancel moment), payment_due, deposit_due, auto_charge (card charged automatically) or other (give a short label). Reminders go out 3 days, 1 day and the morning of.",
+    description: "Add a dated action to a booking: free_cancellation (last free-cancel moment), payment_due, deposit_due, auto_charge (card charged automatically) or other (give a short label). Never use it for visas, travel permits or arrival cards that are already on the entry checklists: those have their own reminders. Reminders go out 3 days, 1 day and the morning of.",
     schema: deadlineInputSchema,
     mutates: true,
     label: () => "Adding a deadline",
@@ -145,6 +146,42 @@ export const TOOLS = [
     mutates: true,
     label: (i) => (i.status === "done" ? "Marking a deadline done" : "Reopening a deadline"),
     run: async ({ id, status }, ctx) => (await setDeadlineStatus(id, status, ctx.userId)) ?? { error: "not found" },
+  }),
+  def({
+    name: "entry_requirements",
+    description:
+      "The app's own visa, travel permit and arrival-card checklists for each upcoming country: official link, when it opens, days until the flight, who has done each step and who hasn't. The app creates them about 45 days ahead from the flights.",
+    schema: z.object({}),
+    mutates: false,
+    label: () => "Checking entry requirements",
+    run: async (_input, ctx) => entryStatus(ctx.userId),
+  }),
+  def({
+    name: "set_entry_step",
+    description:
+      "Tick an entry requirement as done, or untick it. Only tick it when the person says they have it or have filled it in. Ticking stops that person's reminders.",
+    schema: z.object({
+      checklistId: z.string().uuid(),
+      stepId: z.string().max(60),
+      done: z.boolean(),
+      travellerIds: z.array(z.string().uuid()).min(1).describe("Who it applies to"),
+    }),
+    mutates: true,
+    label: (i) => (i.done ? "Ticking off an entry requirement" : "Reopening an entry requirement"),
+    run: async ({ checklistId, stepId, done, travellerIds }) => {
+      const known = new Set((await listUsers()).map((u) => u.id));
+      if (travellerIds.some((id) => !known.has(id))) return { error: "unknown traveller id" };
+      return (await markChecklistStep(checklistId, stepId, travellerIds, done)) ?? { error: "not found" };
+    },
+  }),
+  def({
+    name: "sent_reminders",
+    description:
+      "The reminders the app has really sent to the person you're talking with, newest first, whether each reached a phone, and whether notifications are set up. Always check this before saying whether they were warned about something.",
+    schema: z.object({}),
+    mutates: false,
+    label: () => "Checking the reminders sent",
+    run: async (_input, ctx) => sentReminders(ctx.userId),
   }),
   def({
     name: "spending_summary",

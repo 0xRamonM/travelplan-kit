@@ -15,7 +15,7 @@ export function pushConfigured() {
 export type PushPayload = { title: string; body: string; url?: string; tag?: string };
 
 /** Send to every device of a person. Dead subscriptions are removed. Returns how many got it. */
-export async function pushToUser(userId: string, payload: PushPayload, notificationId?: string): Promise<number> {
+export async function pushToUser(userId: string, payload: PushPayload, notificationId?: string, urgency: "normal" | "high" = "normal"): Promise<number> {
   if (!pushConfigured()) return 0;
   const subs = await subscriptionsFor(userId);
   let sent = 0;
@@ -25,7 +25,7 @@ export async function pushToUser(userId: string, payload: PushPayload, notificat
         await webpush.sendNotification(
           { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
           JSON.stringify(payload),
-          { TTL: 60 * 60 * 24, urgency: "normal" },
+          { TTL: 60 * 60 * 24, urgency },
         );
         sent++;
         await touchSubscription(s.id);

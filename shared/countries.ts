@@ -30,5 +30,15 @@ export function countryForTz(tz: string | null | undefined): Country | null {
   return code ? country(code) : null;
 }
 
+const CITY_COUNTRY = new Map(Object.entries(TZ_COUNTRY).filter(([tz]) => tz.includes("/")).map(([tz, code]) => [tz.split("/").pop()!.replace(/_/g, " ").toLowerCase(), code]));
+
+/** Where a title like "Buenos Aires → Auckland (NZ99)" ends, when the city names a time zone. */
+export function countryForRoute(title: string): Country | null {
+  const parts = title.split(/→|->/);
+  if (parts.length < 2) return null;
+  const code = CITY_COUNTRY.get(parts.at(-1)!.replace(/\(.*$/, "").trim().toLowerCase());
+  return code ? country(code) : null;
+}
+
 /** Every country code we know a time zone for, sorted by English name (for pickers). */
 export const ALL_COUNTRIES: Country[] = [...new Set(Object.values(TZ_COUNTRY))].map(country).sort((a, b) => a.name.localeCompare(b.name));

@@ -160,6 +160,21 @@ export async function toggleChecklistStep(id: string, stepId: string, userId: st
   });
 }
 
+/** Set a step done or not for several people at once. */
+export async function markChecklistStep(id: string, stepId: string, userIds: string[], isDone: boolean) {
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select().from(schema.checklists).where(eq(schema.checklists.id, id)).for("update");
+    if (!row || !row.steps.some((s) => s.id === stepId)) return null;
+    const who = new Set(row.done[stepId] ?? []);
+    for (const u of userIds) {
+      if (isDone) who.add(u);
+      else who.delete(u);
+    }
+    const [updated] = await tx.update(schema.checklists).set({ done: { ...row.done, [stepId]: [...who] } }).where(eq(schema.checklists.id, id)).returning();
+    return toChecklist(updated);
+  });
+}
+
 // ---- Push subscriptions ----
 
 export const pushSubscriptionSchema = z.object({

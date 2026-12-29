@@ -8,7 +8,8 @@ import type { ChecklistStep } from "../../shared/items.js";
 import { countryName } from "../../shared/countries.js";
 import { addDays } from "../../shared/time.js";
 
-type Rule = Omit<ChecklistStep, "opensOn"> & { opensDaysBefore?: number };
+// opensDaysBefore counts back from landing, or from take-off with opensFrom: "departure".
+type Rule = Omit<ChecklistStep, "opensOn"> & { opensDaysBefore?: number; opensFrom?: "departure" };
 
 const EU_EEA = new Set("AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE IS LI NO CH".split(" "));
 
@@ -17,14 +18,14 @@ export const ENTRY_RULES: Record<string, { name: string; steps: Rule[] }> = {
   NZ: {
     name: "New Zealand",
     steps: [
-      { id: "nzeta", kind: "visa", label: "NZeTA + visitor levy (IVL)", url: "https://nzeta.immigration.govt.nz/", note: "Visa waiver for EU passports. Allow up to 72h." },
-      { id: "nztd", kind: "arrival", label: "NZ Traveller Declaration", url: "https://www.travellerdeclaration.govt.nz/", note: "Opens 24h before your flight.", opensDaysBefore: 1 },
+      { id: "nzeta", kind: "visa", label: "NZeTA + visitor levy (IVL)", url: "https://nzeta.immigration.govt.nz/", note: "Needed to board. Visa waiver for EU passports; allow up to 72h." },
+      { id: "nztd", kind: "arrival", label: "NZ Traveller Declaration", url: "https://www.travellerdeclaration.govt.nz/", note: "Opens 24h before your flight.", opensDaysBefore: 1, opensFrom: "departure" },
     ],
   },
   AU: {
     name: "Australia",
     steps: [
-      { id: "evisitor", kind: "visa", label: "eVisitor visa (subclass 651), free", url: "https://immi.homeaffairs.gov.au/visas/getting-a-visa/visa-listing/evisitor-651", note: "Apply online; usually approved within days." },
+      { id: "evisitor", kind: "visa", label: "eVisitor visa (subclass 651), free", url: "https://immi.homeaffairs.gov.au/visas/getting-a-visa/visa-listing/evisitor-651", note: "Needed to board. Apply online; usually approved within days." },
       { id: "arrival", kind: "arrival", label: "Arrival declaration", url: "https://www.abf.gov.au/entering-and-leaving-australia/crossing-the-border/at-the-border", note: "Passenger card or digital declaration, depending on airline.", opensDaysBefore: 3 },
     ],
   },
@@ -59,11 +60,11 @@ function fallback(passport: string | null): Rule[] {
   return [{ id: "check", kind: "visa", label: `Check entry rules (${src.label})`, url: src.url, note: null }];
 }
 
-export function stepsFor(code: string, arrivalDate: string, passport: string | null): { name: string; steps: ChecklistStep[] } {
+export function stepsFor(code: string, arrivalDate: string, passport: string | null, departureDate = arrivalDate): { name: string; steps: ChecklistStep[] } {
   const rule = passport && EU_EEA.has(passport) ? ENTRY_RULES[code] : undefined;
-  const steps = (rule?.steps ?? fallback(passport)).map(({ opensDaysBefore, ...s }) => ({
+  const steps = (rule?.steps ?? fallback(passport)).map(({ opensDaysBefore, opensFrom, ...s }) => ({
     ...s,
-    opensOn: opensDaysBefore != null ? addDays(arrivalDate, -opensDaysBefore) : null,
+    opensOn: opensDaysBefore != null ? addDays(opensFrom === "departure" ? departureDate : arrivalDate, -opensDaysBefore) : null,
   }));
   return { name: ENTRY_RULES[code]?.name ?? countryName(code), steps };
 }

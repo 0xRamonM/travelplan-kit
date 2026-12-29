@@ -50,9 +50,11 @@ export function addDays(date: string, days: number): string {
 }
 
 export function nightsBetween(start: string, end: string): number {
-  const a = Date.UTC(...(start.slice(0, 10).split("-").map(Number) as [number, number, number]));
-  const b = Date.UTC(...(end.slice(0, 10).split("-").map(Number) as [number, number, number]));
-  return Math.round((b - a) / 86400000);
+  const utc = (date: string) => {
+    const [y, m, d] = date.slice(0, 10).split("-").map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+  return Math.round((utc(end) - utc(start)) / 86400000);
 }
 
 export function durationMinutes(
