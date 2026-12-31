@@ -10,14 +10,15 @@ import { countryForRoute, countryForTz } from "../../shared/weeks.js";
 import { entryNote, stepsFor } from "./entry.js";
 import { createNotification, listChecklists, listDeadlines, type NewNotification } from "./store.js";
 import { pushToUser } from "./push.js";
-import { backfillEmailDeadlines } from "../inbound/inbox.js";
+import { backfillEmailDeadlines, rereadIgnored } from "../inbound/inbox.js";
 import { diaryHasDay, writeDownWaiting } from "../diary.js";
 
 const SEND_FROM_HOUR = 9;
 const SEND_UNTIL_HOUR = 21;
 const DIARY_FROM_HOUR = 20;
 const DIARY_UNTIL_HOUR = 23;
-const CHECKLIST_HORIZON_DAYS = 45;
+// Made well ahead so an early approval has something to tick; the app shows them from ENTRY_SHOWN_DAYS.
+const CHECKLIST_HORIZON_DAYS = 365;
 const NOTE_HORIZON_DAYS = 30;
 export const FALLBACK_TZ = process.env.DEFAULT_TZ || "UTC";
 
@@ -325,6 +326,11 @@ export async function tick(now = new Date()) {
   }
 
   // Slow AI work goes last: if it runs into the time limit, the reminders are already out.
+  const reread = await rereadIgnored(3).catch((err) => {
+    console.error("re-reading emails failed", err instanceof Error ? err.message : err);
+    return 0;
+  });
+  if (reread) log.push(`read ${reread} email(s) again`);
   await writeEntryNote(trip, users.length, today).catch((err) => console.error("entry note failed", err));
   const backfilled = await backfillEmailDeadlines(2).catch((err) => {
     console.error("deadline back-fill failed", err);

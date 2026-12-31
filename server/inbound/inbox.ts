@@ -7,6 +7,7 @@ import type { InboxEmail, Item } from "../../shared/items.js";
 import { bareAddress, getReceivedEmail, listReceivedAttachments, type ReceivedEvent } from "./resend.js";
 import { bookingOwner, extractBooking, toDeadlineInputs, toItemInput, type Extraction } from "./extract.js";
 import { replaceEmailDeadlines } from "../notify/store.js";
+import { applyResolves, checkResolves, openAlerts, undoResolution } from "./resolve.js";
 import { canonicalAddress, checkAutoForward, gmailConfirmation, header } from "./forwarding.js";
 
 type Row = typeof schema.inboundEmails.$inferSelect;
@@ -117,6 +118,20 @@ export async function receiveEmail(event: ReceivedEvent): Promise<ReceiveResult>
   return notice ? { ok: true, id: row.id, notice: true } : { ok: true, id: row.id };
 }
 
+const ALERTS_VERSION = 2;
+
+/** Read again, once, recent emails that were set aside before emails could settle alerts. */
+export async function rereadIgnored(limit: number): Promise<number> {
+  const rows = await db
+    .select({ id: schema.inboundEmails.id })
+    .from(schema.inboundEmails)
+    .where(sql`${schema.inboundEmails.status} = 'ignored' and ${schema.inboundEmails.deadlinesVersion} < ${ALERTS_VERSION} and ${schema.inboundEmails.receivedAt} > now() - interval '30 days'`)
+    .orderBy(desc(schema.inboundEmails.receivedAt))
+    .limit(limit);
+  await Promise.all(rows.map((r) => processEmail(r.id)));
+  return rows.length;
+}
+
 /** Run extraction for a stored email and save the proposals. Never throws. */
 export async function processEmail(id: string): Promise<void> {
   const row = await db.query.inboundEmails.findFirst({ where: eq(schema.inboundEmails.id, id) });
@@ -129,14 +144,25 @@ export async function processEmail(id: string): Promise<void> {
           .filter((a) => a.content_type === "application/pdf")
           .map((a) => ({ filename: a.filename, url: a.download_url, size: a.size }))
       : [];
-    const extracted = await extractBooking({
-      from: row.fromAddress,
-      subject: row.subject,
-      receivedAt: row.receivedAt.toISOString(),
-      text: row.text,
-      html: row.html,
-      pdfs,
+    // The alerts are a bonus: a problem loading them must not stop a booking.
+    const alerts = await openAlerts(row.userId).catch((err) => {
+      console.error("inbound: could not load open alerts", err instanceof Error ? err.message : err);
+      return undefined;
     });
+    const extracted = await extractBooking(
+      {
+        from: row.fromAddress,
+        subject: row.subject,
+        receivedAt: row.receivedAt.toISOString(),
+        text: row.text,
+        html: row.html,
+        pdfs,
+      },
+      { alerts },
+    );
+    // Before the bookings, so a deadline this email also mentions again stays done.
+    const actor = row.userId ?? (await listUsers())[0]?.id;
+    const resolved = alerts && actor ? await applyResolves(checkResolves(extracted.resolves, alerts), actor) : [];
     const owner = bookingOwner(extracted, row.userId, row.fromAddress);
     // Bookings land on the calendar straight away; the Inbox keeps a Remove button.
     const proposals: Proposal[] = [];
@@ -153,10 +179,11 @@ export async function processEmail(id: string): Promise<void> {
       .set({
         extracted,
         proposals,
+        resolved,
         linkedItemIds: proposals.flatMap((p) => (p.itemId ? [p.itemId] : [])),
-        deadlinesVersion: 1,
-        status: proposals.length ? "done" : "ignored",
-        error: proposals.length ? null : extracted.summary || "No booking found in this email",
+        deadlinesVersion: ALERTS_VERSION,
+        status: proposals.length || resolved.length ? "done" : "ignored",
+        error: proposals.length || resolved.length ? null : extracted.summary || "Nothing for the trip in this email",
         updatedAt: new Date(),
       })
       .where(eq(schema.inboundEmails.id, id));
@@ -191,6 +218,7 @@ function toInboxEmail(r: Row): InboxEmail {
     attachments: r.attachments.map((a) => ({ filename: a.filename, contentType: a.contentType })),
     proposals: r.proposals as InboxEmail["proposals"],
     linkedItemIds: r.linkedItemIds,
+    resolved: r.resolved.map((x) => ({ label: x.label, userIds: x.userIds, evidence: x.evidence, undone: !!x.undone })),
   };
 }
 
@@ -260,6 +288,18 @@ export async function dismissProposal(id: string, index: number): Promise<InboxE
       .returning();
     return toInboxEmail(updated);
   });
+}
+
+/** Reopen an alert an email ticked off by mistake. */
+export async function undoResolved(id: string, index: number, userId: string): Promise<InboxEmail | null> {
+  const row = await db.query.inboundEmails.findFirst({ where: eq(schema.inboundEmails.id, id) });
+  const r = row?.resolved[index];
+  if (!row || !r) return null;
+  if (r.undone) return toInboxEmail(row);
+  await undoResolution(r, userId);
+  const resolved = row.resolved.map((x, i) => (i === index ? { ...x, undone: true } : x));
+  const [updated] = await db.update(schema.inboundEmails).set({ resolved, updatedAt: new Date() }).where(eq(schema.inboundEmails.id, id)).returning();
+  return toInboxEmail(updated);
 }
 
 /** Hide an email from the Inbox. Its stored content stays for reference. */

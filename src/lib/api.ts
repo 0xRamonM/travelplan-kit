@@ -142,6 +142,19 @@ export function useApproveProposal() {
   });
 }
 
+/** Reopen an alert that an email ticked off by mistake. */
+export function useUndoResolved() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, index }: { id: string; index: number }) => api<InboxEmail>(`/inbox/${id}/resolved/${index}/undo`, { method: "POST" }),
+    onSuccess: (email) => {
+      qc.setQueryData<InboxEmail[]>(["inbox"], (old) => old?.map((e) => (e.id === email.id ? email : e)));
+      qc.invalidateQueries({ queryKey: ["checklists"] });
+      qc.invalidateQueries({ queryKey: ["deadlines"] });
+    },
+  });
+}
+
 // ---- Deadline radar ----
 
 export const useDeadlines = () => useQuery({ queryKey: ["deadlines"], queryFn: () => api<Deadline[]>("/deadlines") });

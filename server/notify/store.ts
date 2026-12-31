@@ -61,10 +61,19 @@ export async function deleteDeadline(id: string) {
 
 /** Swap the email-sourced deadlines of an item for freshly extracted ones; manual ones stay. */
 export async function replaceEmailDeadlines(itemId: string, list: Omit<DeadlineInput, "itemId">[]) {
-  await db.delete(schema.deadlines).where(and(eq(schema.deadlines.itemId, itemId), eq(schema.deadlines.source, "email")));
-  if (list.length) {
-    await db.insert(schema.deadlines).values(list.map((d) => ({ ...d, itemId, dueTz: d.dueTz ?? null, label: d.label || null, source: "email" })));
-  }
+  // A receipt or update that mentions no deadlines says nothing about the ones we have.
+  if (!list.length) return;
+  const old = await db.delete(schema.deadlines).where(and(eq(schema.deadlines.itemId, itemId), eq(schema.deadlines.source, "email"))).returning();
+  await db.insert(schema.deadlines).values(
+    list.map((d) => {
+      // Something already paid or decided stays done when a later email repeats it.
+      const was = old.find((o) => o.status === "done" && o.kind === d.kind && o.dueLocal.slice(0, 10) === d.dueLocal.slice(0, 10));
+      return {
+        ...d, itemId, dueTz: d.dueTz ?? null, label: d.label || null, source: "email",
+        ...(was ? { id: was.id, status: was.status, doneBy: was.doneBy, doneAt: was.doneAt } : {}),
+      };
+    }),
+  );
 }
 
 // ---- Notifications ----

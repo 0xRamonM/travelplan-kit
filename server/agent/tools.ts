@@ -150,7 +150,7 @@ export const TOOLS = [
   def({
     name: "entry_requirements",
     description:
-      "The app's own visa, travel permit and arrival-card checklists for each upcoming country: official link, when it opens, days until the flight, who has done each step and who hasn't. The app creates them about 45 days ahead from the flights.",
+      "The app's own visa, travel permit and arrival-card checklists for each upcoming country: official link, when it opens, days until the flight, who has done each step and who hasn't. The app creates them from the flights. Forwarding an approval email to the trip inbox ticks them off too.",
     schema: z.object({}),
     mutates: false,
     label: () => "Checking entry requirements",

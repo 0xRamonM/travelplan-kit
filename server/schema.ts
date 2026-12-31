@@ -220,7 +220,12 @@ export const inboundEmails = pgTable(
       .notNull()
       .default([]),
     linkedItemIds: uuid("linked_item_ids").array().notNull().default([]),
-    // Bumped once deadlines have been extracted (older emails are back-filled)
+    // Open alerts this email settled (visa approved, payment made), each undoable
+    resolved: jsonb("resolved")
+      .$type<{ kind: "entry" | "deadline"; id: string; stepId: string | null; label: string; userIds: string[]; evidence: string; undone?: boolean }[]>()
+      .notNull()
+      .default([]),
+    // 1 = deadlines extracted (older emails are back-filled), 2 = also checked against open alerts
     deadlinesVersion: integer("deadlines_version").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

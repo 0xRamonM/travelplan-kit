@@ -77,6 +77,7 @@ import {
   markForRetry,
   processEmail,
   receiveEmail,
+  undoResolved,
 } from "./inbound/inbox.js";
 
 const app = new Hono<AppEnv>().basePath("/api");
@@ -387,6 +388,11 @@ app.post("/inbox/:id{[0-9a-fA-F-]{36}}/proposals/:index{[0-9]{1,2}}/remove", asy
 
 app.post("/inbox/:id{[0-9a-fA-F-]{36}}/proposals/:index{[0-9]{1,2}}/dismiss", async (c) => {
   const email = await dismissProposal(c.req.param("id"), proposalIndex(c.req.param("index")));
+  return email ? c.json(email) : c.json({ error: "not found" }, 404);
+});
+
+app.post("/inbox/:id{[0-9a-fA-F-]{36}}/resolved/:index{[0-9]{1,2}}/undo", async (c) => {
+  const email = await undoResolved(c.req.param("id"), proposalIndex(c.req.param("index")), c.get("user").id);
   return email ? c.json(email) : c.json({ error: "not found" }, 404);
 });
 

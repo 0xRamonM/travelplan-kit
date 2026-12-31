@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Archive, Check, Copy, FileText, KeyRound, Loader2, Mail, Pencil, RotateCcw, X } from "lucide-react";
 import type { InboxEmail, Item, ItemInput } from "../../shared/items.js";
-import { useApproveProposal, useBootstrap, useInbox, useInboxAction, useItems, useRemoveProposal } from "../lib/api.js";
+import { useApproveProposal, useBootstrap, useInbox, useInboxAction, useItems, useRemoveProposal, useUndoResolved } from "../lib/api.js";
 import { emailBody } from "../lib/offline.js";
 import { AlertsTab } from "./AlertsTab.js";
 import { userName } from "../lib/format.js";
@@ -89,6 +90,7 @@ function EmailCard({ email, onEdit, onOpenItem }: { email: InboxEmail; onEdit: (
   const approve = useApproveProposal();
   const action = useInboxAction();
   const remove = useRemoveProposal();
+  const undo = useUndoResolved();
   const [error, setError] = useState<string | null>(null);
   const who = userName(boot?.users, email.userId) ?? email.fromAddress;
 
@@ -129,14 +131,14 @@ function EmailCard({ email, onEdit, onOpenItem }: { email: InboxEmail; onEdit: (
 
       {email.status === "processing" && (
         <div className="flex items-center gap-2 rounded-2xl bg-cream px-3 py-2.5 text-sm font-semibold text-ink-soft">
-          <Loader2 size={16} className="animate-spin" /> Reading the booking…
+          <Loader2 size={16} className="animate-spin" /> Reading the email…
         </div>
       )}
 
       {(email.status === "failed" || email.status === "ignored") && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-cream px-3 py-2.5 text-sm">
           <span className="font-semibold text-ink-soft">
-            {email.status === "failed" ? `Couldn't read this one: ${email.error ?? "unknown error"}` : `No booking found. ${email.error ?? ""}`}
+            {email.status === "failed" ? `Couldn't read this one: ${email.error ?? "unknown error"}` : `Nothing to add or tick off. ${email.error ?? ""}`}
           </span>
           <Button needsNet size="sm" variant="soft" onClick={() => run(() => action.mutateAsync({ id: email.id, action: "retry" }))}>
             <RotateCcw size={14} /> Try again
@@ -152,6 +154,25 @@ function EmailCard({ email, onEdit, onOpenItem }: { email: InboxEmail; onEdit: (
       )}
 
       {email.summary && email.status !== "ignored" && <p className="text-sm text-ink-soft">{email.summary}</p>}
+
+      {email.resolved?.map((r, i) => (
+        <div key={`r${i}`} className={cx("flex flex-wrap items-center justify-between gap-2 rounded-3xl border border-line bg-card/70 p-4", r.undone && "opacity-60")}>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={cx("font-display font-semibold", r.undone && "line-through")}>{r.label}</span>
+              <span className={cx("rounded-full px-2 py-0.5 text-xs font-bold", r.undone ? "bg-cream text-ink-soft" : "bg-ok-soft text-ok")}>
+                {r.undone ? "Reopened" : `Ticked off${r.userIds.length ? ` for ${r.userIds.map((u) => userName(boot?.users, u) ?? "?").join(" and ")}` : ""}`}
+              </span>
+            </div>
+            {r.evidence && <div className="mt-1 text-sm text-ink-soft">“{r.evidence}”</div>}
+          </div>
+          {!r.undone && (
+            <Button needsNet variant="ghost" size="sm" disabled={undo.isPending} onClick={() => run(() => undo.mutateAsync({ id: email.id, index: i }))}>
+              <RotateCcw size={14} /> Undo
+            </Button>
+          )}
+        </div>
+      ))}
 
       {email.proposals.map((p, i) => {
         const removed = p.state === "dismissed";
@@ -279,6 +300,15 @@ export function InboxPage() {
   const [openItem, setOpenItem] = useState<string | null>(null);
   const address = boot?.inboundAddress;
 
+  // An email that settled an alert changes the Alerts tab too.
+  const qc = useQueryClient();
+  const settled = (emails ?? []).reduce((n, e) => n + (e.resolved?.length ?? 0), 0);
+  useEffect(() => {
+    if (!settled) return;
+    qc.invalidateQueries({ queryKey: ["checklists"] });
+    qc.invalidateQueries({ queryKey: ["deadlines"] });
+  }, [settled, qc]);
+
   const pick = (t: InboxTab) => {
     setTab(t);
     sessionStorageSet("tp:inboxTab", t);
@@ -306,8 +336,8 @@ export function InboxPage() {
       ) : (
         <>
           <p className="text-sm text-ink-soft">
-            Forward booking confirmations{address ? " to " : " to the trip address"}
-            {address && <ForwardAddress address={address} />} and they go straight onto the calendar. Remove anything that's wrong.
+            Forward booking confirmations, visa approvals and payment receipts{address ? " to " : " to the trip address"}
+            {address && <ForwardAddress address={address} />} and they go straight onto the calendar or tick off the matching alert. Undo anything that's wrong.
           </p>
           <AutoForwardHelp address={address} />
           {isPending ? null : !emails?.length ? (

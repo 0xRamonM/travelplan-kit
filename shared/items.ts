@@ -249,6 +249,8 @@ export type InboxEmail = {
   // Bookings are added automatically; `action` says what happened on the calendar
   proposals: { item: ItemInput; state: "pending" | "approved" | "dismissed"; itemId: string | null; action?: "added" | "updated" | "cancelled" }[];
   linkedItemIds: string[];
+  // Open alerts this email ticked off
+  resolved: { label: string; userIds: string[]; evidence: string; undone: boolean }[];
 };
 
 // ---- Deadline radar ----
@@ -298,6 +300,9 @@ export type AppNotification = {
 };
 
 export type ChecklistStep = { id: string; kind: "visa" | "arrival"; label: string; url: string; note: string | null; opensOn: string | null };
+
+/** The Alerts tab lists a country from this many days before landing. */
+export const ENTRY_SHOWN_DAYS = 45;
 
 export type Checklist = {
   id: string;

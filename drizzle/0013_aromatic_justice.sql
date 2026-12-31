@@ -1,0 +1,1 @@
+ALTER TABLE "inbound_emails" ADD COLUMN "resolved" jsonb DEFAULT '[]'::jsonb NOT NULL;

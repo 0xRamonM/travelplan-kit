@@ -87,7 +87,7 @@ Times are local wall-clock with an IANA time zone per end. Mind time zones and t
 
 Entry requirements are the most important thing you look after: a missing travel permit means not boarding. The app keeps a checklist per country from the flights. Right now:
 <entry_checklists>
-${entry ? (entry.length ? JSON.stringify(entry) : "None: no flight into a new country in the next 45 days.") : "Could not be loaded. Use the entry_requirements tool."}
+${entry ? (entry.length ? JSON.stringify(entry) : "None: no flight into a new country in the coming year.") : "Could not be loaded. Use the entry_requirements tool."}
 </entry_checklists>
 - If something "needed before boarding" isn't done and the flight is 14 days away or less, open your reply with it, whatever they asked, in one or two lines with its official link. Once per conversation is enough unless they ask or it's 3 days or less.
 - When they say they have one, tick it with set_entry_step for the people it covers, and close any matching deadline.

@@ -7,6 +7,7 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { DEADLINE_KINDS, ITEM_TYPES, TYPE_META, type ItemType } from "../../shared/items.js";
 import { deadlineInputSchema, type DeadlineInput } from "../notify/store.js";
+import { alertPrompt, type AlertContext } from "./resolve.js";
 import { getTrip, itemInputSchema, type ItemInputParsed } from "../data.js";
 
 // Haiku 5.5 matched Opus 5.5 on dates, zones, codes, costs and deadlines in a
@@ -54,6 +55,16 @@ const extractedItemSchema = z.object({
     .describe("Dated actions stated in the email for this item; empty if none"),
 });
 
+const resolvesSchema = z
+  .array(
+    z.object({
+      alert: z.string().describe("The id of the alert from <open_alerts>, e.g. A2"),
+      travellers: z.array(z.string()).describe("Ids of the travellers it is settled for, e.g. [\"T1\", \"T2\"]"),
+      evidence: z.string().describe("At most 15 words from the email that prove it"),
+    }),
+  )
+  .describe("Open alerts this email settles; empty if none");
+
 const extractionSchema = z.object({
   isBooking: z.boolean().describe("false if the email is not a travel booking, change or cancellation"),
   summary: z.string().describe("One sentence on what the email is"),
@@ -66,6 +77,7 @@ const extractionSchema = z.object({
     .nullable()
     .describe("The email address the booking was sent to or is registered under, if it appears (e.g. the To: line of the forwarded message)"),
   items: z.array(extractedItemSchema).describe("One entry per bookable segment; empty if isBooking is false"),
+  resolves: resolvesSchema,
 });
 export type Extraction = z.infer<typeof extractionSchema>;
 
@@ -73,7 +85,7 @@ const detailKeys = ITEM_TYPES.map(
   (t) => `- ${t}: ${TYPE_META[t].details.map((d) => d.key).join(", ") || "(none)"}`,
 ).join("\n");
 
-async function systemPrompt() {
+async function systemPrompt(alerts?: AlertContext) {
   const trip = await getTrip();
   return `You extract travel bookings from confirmation emails for a private trip planner.
 The trip "${trip.name}" starts ${trip.startDate}${trip.endDate ? ` and ends ${trip.endDate}` : " with no fixed end date"}${trip.destinations ? ` (${trip.destinations})` : ""}. Home currency ${trip.homeCurrency}. Today is ${new Date().toISOString().slice(0, 10)}.
@@ -92,7 +104,7 @@ ${detailKeys}
 - costAmount is the amount for that item. If one total covers several segments, put it on the first and say so in its notes.
 - A cancellation email: still return the affected item(s) and start notes with "CANCELLED:".
 - deadlines: free-cancellation cutoffs (free_cancellation), balance or bank-transfer due dates (payment_due), deposits (deposit_due), and dates a card will be charged automatically (auto_charge). Use dates stated in the email. A payment or transfer required "before arrival" with no date is due the day before check-in/start; one required "on arrival" (e.g. a damage deposit) is due on the check-in/start date. Any deposit, including a damage or security deposit, is deposit_due, never payment_due. Put the method or amount in label, e.g. "Bank transfer" or "NZD 150 damage deposit". Skip anything with no date that is not tied to arrival.
-- If this is not a travel booking, set isBooking false and return no items.`;
+- If this is not a travel booking, set isBooking false and return no items. It can still settle open alerts.${alertPrompt(alerts)}`;
 }
 
 /** HTML → readable text, good enough for confirmation emails. */
@@ -130,7 +142,7 @@ async function fetchPdf(url: string): Promise<string | null> {
   return buf.length > MAX_PDF_BYTES ? null : buf.toString("base64");
 }
 
-export type ExtractOptions = { model?: string; onUsage?: (usage: Anthropic.Beta.BetaUsage, model: string) => void };
+export type ExtractOptions = { alerts?: AlertContext; model?: string; onUsage?: (usage: Anthropic.Beta.BetaUsage, model: string) => void };
 
 export async function extractBooking(email: EmailForExtraction, opts: ExtractOptions = {}): Promise<Extraction> {
   const model = opts.model ?? MODEL;
@@ -158,7 +170,7 @@ Received: ${email.receivedAt}
 ${truncated ? body.slice(0, MAX_BODY_CHARS) + "\n[…email truncated]" : body}
 </email>
 
-Extract the bookings from this email.`,
+Extract the bookings from this email and any open alerts it settles.`,
   });
 
   // Server-side refusal fallbacks exist for Opus/Sonnet 5.5, not Haiku.
@@ -169,7 +181,7 @@ Extract the bookings from this email.`,
     thinking: { type: "adaptive" },
     output_config: { effort: "medium", format: betaZodOutputFormat(extractionSchema) },
     ...fallback,
-    system: await systemPrompt(),
+    system: await systemPrompt(opts.alerts),
     messages: [{ role: "user", content }],
   });
   opts.onUsage?.(response.usage, model);

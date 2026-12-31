@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { countryName } from "../../shared/countries.js";
 import { Bell, Check, ChevronDown, ExternalLink } from "lucide-react";
-import { DEADLINE_META, type Deadline, type Item } from "../../shared/items.js";
+import { ENTRY_SHOWN_DAYS, DEADLINE_META, type Deadline, type Item } from "../../shared/items.js";
 import { nightsBetween, timePart } from "../../shared/time.js";
 import {
   useBootstrap,
@@ -106,7 +106,7 @@ export function AlertsTab() {
   const live = (deadlines ?? []).filter((d) => byId.get(d.itemId)?.status !== "cancelled");
   const open = live.filter((d) => d.status === "open").sort((a, b) => a.dueLocal.localeCompare(b.dueLocal));
   const done = live.filter((d) => d.status === "done");
-  const upcomingChecklists = (checklists ?? []).filter((c) => c.arrivalLocal >= today);
+  const upcomingChecklists = (checklists ?? []).filter((c) => c.arrivalLocal >= today && nightsBetween(today, c.arrivalLocal) <= ENTRY_SHOWN_DAYS);
   const hasUnread = notifications?.some((n) => !n.readAt);
 
   // Opening the Alerts tab counts as reading the feed.
