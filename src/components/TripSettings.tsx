@@ -12,13 +12,14 @@ export function TripSettings({ trip, onDone, onLogout }: { trip: Trip; onDone: (
   const [homeCurrency, setHomeCurrency] = useState(trip.homeCurrency);
   const [destinations, setDestinations] = useState(trip.destinations ?? "");
   const [passport, setPassport] = useState(trip.passport ?? "");
+  const [workWeekdays, setWorkWeekdays] = useState(trip.workWeekdays);
 
   return (
     <form
       className="flex flex-col gap-4"
       onSubmit={async (e) => {
         e.preventDefault();
-        await save.mutateAsync({ name, startDate, endDate: endDate || null, homeCurrency, destinations: destinations || null, passport: passport || null });
+        await save.mutateAsync({ name, startDate, endDate: endDate || null, homeCurrency, destinations: destinations || null, passport: passport || null, workWeekdays });
         onDone();
       }}
     >
@@ -46,6 +47,10 @@ export function TripSettings({ trip, onDone, onLogout }: { trip: Trip; onDone: (
           ))}
         </Select>
       </Field>
+      <label className="flex items-center gap-2.5 text-sm font-semibold">
+        <input type="checkbox" checked={workWeekdays} onChange={(e) => setWorkWeekdays(e.target.checked)} className="h-4 w-4 accent-coral" />
+        We work Monday to Friday
+      </label>
       <Field label="Home currency" hint="Totals on the budget page are shown in this currency.">
         <Select value={homeCurrency} onChange={(e) => setHomeCurrency(e.target.value)}>
           {CURRENCIES.map((c) => (

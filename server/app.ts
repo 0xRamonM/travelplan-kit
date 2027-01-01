@@ -62,6 +62,8 @@ import {
   runChat,
   uploadChatFile,
 } from "./agent/chat.js";
+import { fillCities, needsCities } from "./agent/cities.js";
+import { decideSuggestion, generateIdeas, listPlaceIdeas, startIdeas } from "./agent/ideas.js";
 import { documentRoutes } from "./documents.js";
 import { diaryRoutes } from "./diary.js";
 import { waitUntil } from "@vercel/functions";
@@ -407,6 +409,31 @@ app.post("/inbox/:id{[0-9a-fA-F-]{36}}/retry", async (c) => {
 app.post("/inbox/:id{[0-9a-fA-F-]{36}}/archive", async (c) =>
   (await archiveEmail(c.req.param("id"))) ? c.json({ ok: true }) : c.json({ error: "not found" }, 404),
 );
+
+// ---- Ideas by place ----
+
+app.get("/ideas", async (c) => {
+  const naming = await needsCities();
+  if (naming) waitUntil(fillCities().catch((err) => console.error("naming the towns of stays failed", err instanceof Error ? err.message : err)));
+  return c.json({ naming, places: await listPlaceIdeas() });
+});
+
+app.post("/ideas/generate", async (c) => {
+  if (!process.env.ANTHROPIC_API_KEY) return c.json({ error: "ANTHROPIC_API_KEY is not set on the server" }, 500);
+  const r = await parse(z.object({ key: z.string().min(1).max(200) }), await c.req.json());
+  if ("error" in r) return c.json({ error: r.error }, 400);
+  const started = await startIdeas(r.data.key);
+  if ("error" in started) return c.json({ error: started.error }, started.status);
+  waitUntil(generateIdeas(started.place));
+  return c.json({ ok: true });
+});
+
+app.post("/ideas/suggestions/:id{[0-9a-fA-F-]{36}}", async (c) => {
+  const r = await parse(z.object({ key: z.string().min(1).max(200), state: z.enum(["new", "kept", "dismissed"]) }), await c.req.json());
+  if ("error" in r) return c.json({ error: r.error }, 400);
+  const row = await decideSuggestion(r.data.key, c.req.param("id"), r.data.state, c.get("user").id);
+  return row ? c.json(row) : c.json({ error: "not found" }, 404);
+});
 
 app.get("/chat", async (c) => {
   const conv = await latestConversation(c.get("user").id);

@@ -1,3 +1,4 @@
+import type { Suggestion } from "../shared/places.js";
 import {
   bigint,
   bigserial,
@@ -106,6 +107,8 @@ export const trips = pgTable("trips", {
   destinations: text("destinations"),
   // ISO country code of the travellers' passports, e.g. "ES"; drives entry checklists
   passport: text("passport"),
+  // Working Monday to Friday while travelling; decides how much free time a place has
+  workWeekdays: boolean("work_weekdays").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -127,6 +130,8 @@ export const items = pgTable(
     allDay: boolean("all_day").notNull().default(false),
     // For unscheduled ideas: first day of the trip week it belongs to
     ideaWeek: date("idea_week"),
+    // ...or, since ideas are filed by place, the town it belongs to
+    ideaPlace: text("idea_place"),
     locationName: text("location_name"),
     address: text("address"),
     confirmationCode: text("confirmation_code"),
@@ -320,6 +325,18 @@ export const pipMemories = pgTable("pip_memories", {
   content: text("content").notNull().default(""),
   updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Pip's suggestions for a place, waiting to be kept or dismissed. One row per town.
+export const placeIdeas = pgTable("place_ideas", {
+  // Lower case, no accents (placeKey)
+  key: text("key").primaryKey(),
+  place: text("place").notNull(),
+  // running | ready | failed
+  status: text("status").notNull(),
+  error: text("error"),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  suggestions: jsonb("suggestions").$type<Suggestion[]>().notNull().default([]),
 });
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });

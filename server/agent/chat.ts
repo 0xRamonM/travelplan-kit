@@ -3,7 +3,8 @@ import { countryName } from "../../shared/countries.js";
 import { z } from "zod";
 import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import { db, schema } from "../db.js";
-import { getTrip, listUsers } from "../data.js";
+import { getTrip, listItems, listUsers } from "../data.js";
+import { tripPlaces } from "../../shared/places.js";
 import type { SessionUser } from "../auth.js";
 import { runTool, toolDefinitions, toolLabel } from "./tools.js";
 import { memoryForPrompt } from "./memory.js";
@@ -64,8 +65,9 @@ function userContent(text: string, files: ChatFile[]): ContentParam[] {
 }
 
 async function systemPrompt(user: SessionUser) {
-  const [trip, users, memories, today, entry] = await Promise.all([
+  const [trip, items, users, memories, today, entry] = await Promise.all([
     getTrip(),
+    listItems(),
     listUsers(),
     memoryForPrompt(),
     localToday(user.id),
@@ -74,10 +76,12 @@ async function systemPrompt(user: SessionUser) {
       return null;
     }),
   ]);
+  const places = tripPlaces(items);
   const other = users.filter((u) => u.id !== user.id).map((u) => u.name);
   return `You are Pip, the travel buddy built into ${user.name}'s and ${other.join(" & ") || "their partner"}'s private trip planner.
 Their trip "${trip.name}" starts ${trip.startDate}${trip.endDate ? ` and ends ${trip.endDate}` : " with no fixed end date yet"}${trip.destinations ? `, through ${trip.destinations}` : ""}.${trip.passport ? ` They travel on ${countryName(trip.passport)} passports.` : ""} Home currency: ${trip.homeCurrency}.
-Ideas (items with no date) can belong to a trip week: set ideaWeek to that week's first day. Weeks count from the trip start (week 1 = ${trip.startDate} to 6 days later).
+Ideas (items with no date) are filed by the town we stay in: set ideaPlace to one of these names, or leave it out if it fits none.${trip.workWeekdays ? " The travellers work Monday to Friday, so weekdays are only free in the evening and weekends are free." : ""}
+Places with a stay: ${places.map((p) => `${p.name} (${p.visits.map((v) => `${v.from} to ${v.to}`).join("; ")})`).join(", ") || "none yet"}. When you add a stay, put its town in details.city.
 Today is ${today}. You are talking with ${user.name}.
 Travellers (use these ids for bookedBy): ${users.map((u) => `${u.name} = ${u.id}`).join(", ")}. When someone says they booked something, set bookedBy to them and bookingPlatform to where they booked it.
 

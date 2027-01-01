@@ -3,7 +3,7 @@
 A shared trip planner for you and your travel partner(s), built for a long trip and used daily from a phone's home screen:
 
 - **Calendar** of flights, stays, car rentals and plans, with time zones handled per end of each booking.
-- **Ideas jar** per trip week, and a **budget** page (who paid what, by category, in any currency).
+- **Ideas** per place you stay in. **Generate ideas** has Pip search for the best things to do there, based on your saved preferences, how long you stay and when you're free (evenings and weekends if you work during the week); keep or dismiss each one. And a **budget** page (who paid what, by category, in any currency).
 - **Diary:** a shared page per day with photos, voice notes that Pip writes down, and where you were. Works with no signal.
 - **Pip**, a Claude-powered travel buddy that reads and edits the itinerary, reads attachments you drop in and searches the web.
 - **Forward booking emails** and they land on the calendar by themselves, with cancellation and payment deadlines pulled out.

@@ -1,183 +1,290 @@
-import { useMemo, useState } from "react";
-import { Plus } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Check, ExternalLink, Loader2, MapPin, Plus, Sparkles, X } from "lucide-react";
 import { TYPE_META, type Item } from "../../shared/items.js";
-import { addDays } from "../../shared/time.js";
-import { countryForTz, tripWeeks, weekStartFor, type TripWeek } from "../../shared/weeks.js";
-import { useBootstrap, useItems, useSaveItem } from "../lib/api.js";
-import { fmtDate } from "../lib/format.js";
+import { ANYWHERE, freeTime, IDEA_SLOTS, ideaPlaceKey, lastDay, placeKey, tripPlaces, type IdeaSlot, type Place, type Suggestion } from "../../shared/places.js";
+import { useBootstrap, useDecideSuggestion, useGenerateIdeas, useIdeas, useItems, useMemories, useSaveItem, useSaveTrip } from "../lib/api.js";
+import { fmtDate, webHref } from "../lib/format.js";
 import { OFFLINE_HINT, useOnline } from "../lib/network.js";
-
 import { ItemSheet } from "../components/ItemDetails.js";
 import type { ItemDraft } from "../components/ItemForm.js";
-import { Button, Empty, TYPE_BORDER, TYPE_STYLE, cx } from "../components/ui.js";
+import { Button, Empty, TYPE_STYLE, cx } from "../components/ui.js";
 
-type WeekInfo = TripWeek & { countries: string[]; places: string[]; planned: number };
+const todayLocal = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const shortDate = (d: string) => fmtDate(d, { day: "numeric", month: "short" });
+const pill = "inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full px-3.5 text-sm font-bold transition active:scale-[0.97] disabled:opacity-40";
 
-/** What the itinerary says about each week: countries, places, how busy. */
-function describeWeeks(weeks: TripWeek[], items: Item[]): WeekInfo[] {
-  return weeks.map((w) => {
-    const countries = new Set<string>();
-    const places = new Set<string>();
-    let planned = 0;
-    for (const it of items) {
-      if (!it.startLocal || it.status === "cancelled") continue;
-      const s = it.startLocal.slice(0, 10);
-      const e = (it.endLocal ?? it.startLocal).slice(0, 10);
-      if (e < w.start || s > w.end) continue;
-      planned++;
-      // A flight only tells us where we land.
-      for (const tz of it.type === "flight" ? [it.endTz] : [it.startTz, it.endTz]) {
-        const c = countryForTz(tz);
-        if (c) countries.add(c.name);
-      }
-      if (it.locationName && (it.type === "hotel" || it.type === "activity" || it.type === "food")) places.add(it.locationName);
-    }
-    return { ...w, countries: [...countries], places: [...places].slice(0, 5), planned };
-  });
+const slotLabel = (slot: IdeaSlot, work: boolean) =>
+  ({ evening: work ? "After work" : "Evenings", day: work ? "For the weekend" : "For a free day", short: "Any time" })[slot];
+
+/** A suggestion to keep or dismiss. Once decided it shrinks to a line with Undo. */
+function SuggestionCard({ s, placeName, onDecide, busy }: { s: Suggestion; placeName: string; onDecide: (state: Suggestion["state"]) => void; busy: boolean }) {
+  const online = useOnline();
+  if (s.state !== "new") {
+    return (
+      <li className="flex min-h-11 items-center gap-2 rounded-2xl bg-paper/70 px-4 py-1.5 text-sm text-ink-soft">
+        {s.state === "kept" ? <Check size={15} className="shrink-0 text-ok" /> : <X size={15} className="shrink-0" />}
+        <span className="min-w-0 flex-1 truncate">
+          {s.state === "kept" ? "Saved" : "Dismissed"}: {s.title}
+        </span>
+        <button onClick={() => onDecide("new")} disabled={busy || !online} className="min-h-9 px-2 font-bold hover:text-coral disabled:opacity-40">
+          Undo
+        </button>
+      </li>
+    );
+  }
+  const href = webHref(s.url);
+  const maps = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(s.area ?? `${s.title}, ${placeName}`)}`;
+  const facts = [s.duration, s.cost].filter(Boolean).join(" · ");
+  return (
+    <li className="flex flex-col gap-2 rounded-3xl border border-line bg-paper p-4 shadow-soft">
+      <div className="flex items-start gap-2.5">
+        <span className="text-xl leading-tight">{TYPE_META[s.type].emoji}</span>
+        <div className="min-w-0">
+          <h4 className="break-words font-display text-[17px] font-semibold leading-tight">{s.title}</h4>
+          {facts && <div className="mt-0.5 text-xs font-bold text-ink-soft">{facts}</div>}
+        </div>
+      </div>
+      <p className="text-[15px] leading-snug">{s.why}</p>
+      {s.tip && <p className="text-sm text-ink-soft">💡 {s.tip}</p>}
+      <div className="flex flex-wrap gap-x-4 text-sm font-bold text-ink-soft">
+        <a href={maps} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-8 min-w-0 items-center gap-1 hover:text-coral">
+          <MapPin size={14} className="shrink-0" /> <span className="truncate">{s.area ?? "Map"}</span>
+        </a>
+        {href && (
+          <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-8 items-center gap-1 hover:text-coral">
+            <ExternalLink size={14} /> Website
+          </a>
+        )}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <button onClick={() => onDecide("dismissed")} disabled={busy || !online} className={cx(pill, "border border-line bg-card hover:bg-cream")}>
+          No thanks
+        </button>
+        <button onClick={() => onDecide("kept")} disabled={busy || !online} className={cx(pill, "bg-coral text-white hover:brightness-105")}>
+          <Check size={15} /> Keep
+        </button>
+      </div>
+    </li>
+  );
 }
 
-function IdeaCard({ it, i, onOpen, weeks }: { it: Item; i: number; onOpen: () => void; weeks: TripWeek[] }) {
+function SavedIdea({ it, places, onOpen }: { it: Item; places: Place[]; onOpen: () => void }) {
   const save = useSaveItem();
   const online = useOnline();
+  const key = ideaPlaceKey(it, places);
+  const known = places.find((p) => p.key === key);
   return (
-    <div
-      className={cx("flex flex-col gap-2 rounded-3xl border-2 border-dashed bg-paper p-4 shadow-soft", TYPE_BORDER[it.type])}
-      style={{ rotate: `${((i % 3) - 1) * 0.5}deg` }}
-    >
-      <button onClick={onOpen} className="flex items-center gap-2 text-left">
-        <span className={cx("grid h-9 w-9 shrink-0 place-items-center rounded-2xl text-lg", TYPE_STYLE[it.type])}>
-          {TYPE_META[it.type].emoji}
+    <li className="flex items-center gap-2.5 rounded-2xl border border-line bg-paper px-3 py-2">
+      <button onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
+        <span className={cx("grid h-9 w-9 shrink-0 place-items-center rounded-xl text-lg", TYPE_STYLE[it.type])}>{TYPE_META[it.type].emoji}</span>
+        <span className="min-w-0">
+          <span className="line-clamp-2 break-words text-[15px] font-semibold leading-snug">{it.title}</span>
+          {(it.locationName || it.notes) && <span className="block truncate text-xs text-ink-soft">{it.locationName || it.notes}</span>}
         </span>
-        <span className="font-display text-lg font-semibold leading-tight">{it.title}</span>
       </button>
-      {it.locationName && <div className="text-sm font-semibold text-ink-soft">📍 {it.locationName}</div>}
-      {it.notes && <p className="line-clamp-3 text-sm text-ink-soft">{it.notes}</p>}
       <select
-        value={it.ideaWeek ?? ""}
-        onChange={(e) => save.mutate({ id: it.id, data: { ideaWeek: e.target.value || null } })}
+        value={known?.name ?? ANYWHERE}
+        onChange={(e) => save.mutate({ id: it.id, data: { ideaPlace: e.target.value, ideaWeek: null } })}
         disabled={!online}
-        title={online ? undefined : OFFLINE_HINT}
-        className="mt-auto self-start rounded-full border border-line bg-card px-2.5 py-1 text-xs font-bold text-ink-soft outline-none"
-        aria-label="Move to week"
+        title={online ? "Move to another place" : OFFLINE_HINT}
+        aria-label={`Move ${it.title} to another place`}
+        className="h-9 w-28 shrink-0 truncate rounded-full border border-line bg-card px-2 text-xs font-bold text-ink-soft outline-none"
       >
-        <option value="">Anytime</option>
-        {weeks.map((w) => (
-          <option key={w.start} value={w.start}>
-            Week {w.index} · {fmtDate(w.start, { day: "numeric", month: "short" })}
+        {places.map((p) => (
+          <option key={p.key} value={p.name}>
+            {p.name}
           </option>
         ))}
+        <option value={ANYWHERE}>Anywhere</option>
       </select>
-    </div>
+    </li>
   );
 }
 
 export function IdeasPage() {
   const { data: boot } = useBootstrap();
   const { data: items } = useItems();
-  const [selected, setSelected] = useState<Item | null>(null);
-  const [draft, setDraft] = useState<ItemDraft | null>(null);
-  const selectedLive = selected ? (items?.find((i) => i.id === selected.id) ?? null) : null;
-  const trip = boot?.trip;
+  const { data: ideas } = useIdeas();
+  const { data: memories } = useMemories();
+  const generate = useGenerateIdeas();
+  const decide = useDecideSuggestion();
+  const saveTrip = useSaveTrip();
   const online = useOnline();
+  const qc = useQueryClient();
+  const [picked, setPicked] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [draft, setDraft] = useState<ItemDraft | null>(null);
+  // Suggestions decided since the page opened stay as a line, so a mis-tap can be undone.
+  const [decided, setDecided] = useState<ReadonlySet<string>>(new Set());
+  const today = todayLocal();
+  const trip = boot?.trip;
 
-  const { weeks, byWeek, anytime } = useMemo(() => {
-    if (!trip) return { weeks: [] as WeekInfo[], byWeek: new Map<string, Item[]>(), anytime: [] as Item[] };
-    const all = items ?? [];
-    const ideas = all.filter((i) => !i.startLocal);
-    // Show the whole known trip: through the end date, the last plan or idea, or ~6 months.
-    let through = trip.endDate ?? addDays(trip.startDate, 7 * 26 - 1);
-    for (const it of all) {
-      const last = (it.endLocal ?? it.startLocal ?? it.ideaWeek)?.slice(0, 10);
-      if (last && last > through) through = last;
-    }
-    const weeks = describeWeeks(tripWeeks(trip.startDate, through), all);
-    const byWeek = new Map<string, Item[]>();
-    const anytime: Item[] = [];
-    for (const idea of ideas) {
-      const key = idea.ideaWeek ? weekStartFor(trip.startDate, idea.ideaWeek) : null;
-      if (!key) anytime.push(idea);
-      else byWeek.set(key, [...(byWeek.get(key) ?? []), idea]);
-    }
-    return { weeks, byWeek, anytime };
-  }, [items, trip]);
+  // The server has just put town names on the stays: fetch them.
+  const wasNaming = useRef(false);
+  useEffect(() => {
+    if (wasNaming.current && ideas && !ideas.naming) qc.invalidateQueries({ queryKey: ["items"] });
+    wasNaming.current = !!ideas?.naming;
+  }, [ideas, qc]);
 
-  if (!trip) return null;
-  const totalIdeas = (items ?? []).filter((i) => !i.startLocal).length;
+  const places = useMemo(() => tripPlaces(items ?? []), [items]);
+  const { byPlace, anywhere } = useMemo(() => {
+    const byPlace = new Map<string, Item[]>();
+    const anywhere: Item[] = [];
+    for (const idea of (items ?? []).filter((i) => !i.startLocal && i.status !== "cancelled")) {
+      const key = ideaPlaceKey(idea, places);
+      if (key && places.some((p) => p.key === key)) byPlace.set(key, [...(byPlace.get(key) ?? []), idea]);
+      else anywhere.push(idea);
+    }
+    return { byPlace, anywhere };
+  }, [items, places]);
+
+  if (!trip || !items) return null;
+
+  const ahead = places.filter((p) => lastDay(p) > today);
+  const past = places.filter((p) => lastDay(p) <= today && byPlace.has(p.key));
+  const tabs = [...ahead, ...past];
+  const here = tabs.find((p) => p.key === picked) ?? (picked === ANYWHERE ? undefined : tabs[0]);
+  const isPast = !!here && past.includes(here);
+  const row = ideas?.places.find((p) => p.key === here?.key);
+  const running = row?.status === "running" || (generate.isPending && generate.variables === here?.key);
+  const time = here && freeTime(here, today, trip.workWeekdays);
+  const suggestions = (row?.suggestions ?? []).filter((s) => s.state === "new" || decided.has(s.id));
+  const undecided = suggestions.filter((s) => s.state === "new").length;
+  const saved = here ? (byPlace.get(here.key) ?? []) : anywhere;
+  const problem = generate.error instanceof Error && generate.variables === here?.key ? generate.error.message : row?.status === "failed" ? row.error : null;
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex items-end justify-between gap-3">
-        <div>
-          <h2 className="squiggle inline-block font-display text-2xl font-semibold">Ideas jar</h2>
-          <p className="mt-1 text-sm text-ink-soft">Things we might do, filed by the week we'll be around. Give one a date to put it on the calendar.</p>
-        </div>
-        <Button needsNet onClick={() => setDraft({ type: "activity", status: "idea" })}>
-          <Plus size={18} /> Idea
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="squiggle inline-block font-display text-2xl font-semibold">Ideas</h2>
+        <Button needsNet size="sm" variant="soft" onClick={() => setDraft({ type: "activity", status: "idea", ideaPlace: here?.name ?? ANYWHERE })}>
+          <Plus size={16} /> Add
         </Button>
       </div>
 
-      {totalIdeas === 0 && (
-        <Empty emoji="🫙" title="The jar is empty">
-          Drop in anything that sounds fun: a hot spring in Hokkaido, a dive day in Palawan, that bakery someone mentioned.
-        </Empty>
-      )}
+      <div role="tablist" aria-label="Place" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+        {tabs.map((p) => (
+          <button
+            key={p.key}
+            role="tab"
+            aria-selected={p === here}
+            onClick={() => setPicked(p.key)}
+            className={cx(
+              "flex min-h-12 shrink-0 flex-col items-start justify-center rounded-2xl border px-3.5 py-1.5 text-left transition",
+              p === here ? "border-ink bg-ink text-on-ink" : "border-line bg-card text-ink",
+              past.includes(p) && p !== here && "opacity-60",
+            )}
+          >
+            <span className="max-w-44 truncate text-[15px] font-bold leading-tight">{p.name}</span>
+            <span className={cx("text-xs font-semibold", p === here ? "opacity-80" : "text-ink-soft")}>
+              {shortDate(p.visits[0].from)}, {count(p.nights, "night")}
+            </span>
+          </button>
+        ))}
+        {(anywhere.length > 0 || !tabs.length) && (
+          <button
+            role="tab"
+            aria-selected={!here}
+            onClick={() => setPicked(ANYWHERE)}
+            className={cx("min-h-12 shrink-0 rounded-2xl border px-3.5 text-[15px] font-bold", !here ? "border-ink bg-ink text-on-ink" : "border-line bg-card")}
+          >
+            Anywhere
+          </button>
+        )}
+      </div>
 
-      {anytime.length > 0 && (
-        <section className="flex flex-col gap-3">
-          <h3 className="font-display text-lg font-semibold">Anytime</h3>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {anytime.map((it, i) => (
-              <IdeaCard key={it.id} it={it} i={i} weeks={weeks} onOpen={() => setSelected(it)} />
-            ))}
+      {here && time && !isPast && (
+        <section className="flex flex-col gap-3 rounded-3xl bg-coral-soft/60 p-4">
+          <div>
+            <h3 className="font-display text-xl font-semibold leading-tight">{here.name}</h3>
+            <p className="mt-0.5 text-sm font-semibold text-ink-soft">{here.visits.map((v) => `${shortDate(v.from)} to ${shortDate(v.to)}`).join(", and ")}</p>
+            <p className="mt-1 text-[15px]">
+              {trip.workWeekdays
+                ? [time.workdays && count(time.workdays, "evening after work", "evenings after work"), time.freeDays && count(time.freeDays, "weekend day")].filter(Boolean).join(" and ")
+                : count(time.freeDays, "free day")}
+            </p>
           </div>
+          <Button needsNet disabled={running} onClick={() => generate.mutate(here.key)} className="w-full sm:w-auto sm:self-start">
+            {running ? <Loader2 size={18} className="animate-spin" /> : <Sparkles size={18} />}
+            {running ? "Pip is looking…" : suggestions.length ? "Generate more ideas" : "Generate ideas"}
+          </Button>
+          {running && <p className="text-sm text-ink-soft">This takes a minute or three. You can leave this page and come back.</p>}
+          {!running && problem && <p className="text-sm font-semibold text-danger">{problem}</p>}
+          {!running && memories?.length === 0 && (
+            <p className="text-sm text-ink-soft">Pip doesn't know your tastes yet. Tell Pip what you love and avoid, and the ideas get better.</p>
+          )}
+          <label className="flex min-h-8 items-center gap-2.5 text-sm font-semibold text-ink-soft">
+            <input
+              type="checkbox"
+              checked={trip.workWeekdays}
+              disabled={!online || saveTrip.isPending}
+              onChange={(e) => saveTrip.mutate({ workWeekdays: e.target.checked })}
+              className="h-4 w-4 accent-coral"
+            />
+            We work Monday to Friday
+          </label>
         </section>
       )}
 
-      <section className="flex flex-col">
-        {weeks.map((w) => {
-          const ideas = byWeek.get(w.start) ?? [];
-          return (
-            <div key={w.start} className={cx("flex flex-col gap-3 border-t border-dashed border-line py-4", ideas.length === 0 && "py-2.5")}>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                <span className="font-display text-base font-semibold">Week {w.index}</span>
-                <span className="text-sm font-semibold text-ink-soft">
-                  {fmtDate(w.start, { weekday: "short", day: "numeric", month: "short" })} – {fmtDate(w.end, { weekday: "short", day: "numeric", month: "short" })}
-                </span>
-                {w.countries.map((c) => (
-                  <span key={c} className="rounded-full bg-coral-soft px-2.5 py-0.5 text-xs font-bold text-car-ink">
-                    {c}
-                  </span>
-                ))}
-                {w.places.length > 0 && <span className="text-xs text-ink-soft">{w.places.join(" · ")}</span>}
-                {w.planned === 0 && w.countries.length === 0 && <span className="text-xs text-ink-faint">nothing planned yet</span>}
-                <button
-                  onClick={() => setDraft({ type: "activity", status: "idea", ideaWeek: w.start })}
-                  disabled={!online}
-                  title={online ? undefined : OFFLINE_HINT}
-                  className="ml-auto rounded-full p-1.5 text-ink-faint hover:bg-card hover:text-coral"
-                  aria-label={`Add idea to week ${w.index}`}
-                >
-                  <Plus size={16} />
-                </button>
-              </div>
-              {ideas.length > 0 && (
-                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                  {ideas.map((it, i) => (
-                    <IdeaCard key={it.id} it={it} i={i} weeks={weeks} onOpen={() => setSelected(it)} />
+      {here && suggestions.length > 0 && (
+        <section className="flex flex-col gap-4">
+          <h3 className="font-display text-lg font-semibold">Pip's ideas{undecided ? ` (${undecided} to choose)` : ""}</h3>
+          {IDEA_SLOTS.map((slot) => {
+            const list = suggestions.filter((s) => s.slot === slot);
+            if (!list.length) return null;
+            return (
+              <div key={slot} className="flex flex-col gap-2">
+                <h4 className="text-sm font-bold text-ink-soft">{slotLabel(slot, trip.workWeekdays)}</h4>
+                <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+                  {list.map((s) => (
+                    <SuggestionCard
+                      key={s.id}
+                      s={s}
+                      placeName={here.name}
+                      busy={decide.isPending}
+                      onDecide={(state) => {
+                        setDecided((d) => new Set(d).add(s.id));
+                        decide.mutate({ key: here.key, id: s.id, state });
+                      }}
+                    />
                   ))}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </section>
+                </ul>
+              </div>
+            );
+          })}
+        </section>
+      )}
+
+      {saved.length > 0 && (
+        <section className="flex flex-col gap-2">
+          <h3 className="font-display text-lg font-semibold">Saved ideas ({saved.length})</h3>
+          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {saved.map((it) => (
+              <SavedIdea key={it.id} it={it} places={places} onOpen={() => setSelected(it.id)} />
+            ))}
+          </ul>
+          <p className="text-xs text-ink-soft">Open one and give it a date to put it on the calendar.</p>
+        </section>
+      )}
+
+      {!saved.length && !suggestions.length && !running && (
+        <Empty emoji="💡" title={here ? `No ideas for ${here.name} yet` : "No ideas yet"}>
+          {here ? "Let Pip look for some, or add your own." : "Add a stay to the calendar and its town shows up here, ready for ideas."}
+        </Empty>
+      )}
 
       <ItemSheet
-        item={selectedLive}
+        item={selected ? (items.find((i) => i.id === selected) ?? null) : null}
         draft={draft}
         onClose={() => {
           setSelected(null);
           setDraft(null);
+          if (draft?.ideaPlace && draft.ideaPlace !== ANYWHERE) setPicked(placeKey(draft.ideaPlace));
         }}
       />
     </div>

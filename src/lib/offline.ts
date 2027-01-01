@@ -52,7 +52,7 @@ export async function emailBody(id: string): Promise<Body> {
 }
 
 // Pages fetch their own data when opened; this fetches it for the pages nobody has opened yet.
-const EVERYTHING = ["/items", "/expenses", "/rates", "/inbox", "/deadlines", "/checklists", "/notifications", "/memories", "/passkeys"];
+const EVERYTHING = ["/items", "/ideas", "/expenses", "/rates", "/inbox", "/deadlines", "/checklists", "/notifications", "/memories", "/passkeys"];
 
 let running: Promise<void> | null = null;
 function copyEverything(qc: QueryClient) {

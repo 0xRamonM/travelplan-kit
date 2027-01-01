@@ -53,6 +53,7 @@ export const itemInputSchema = z.object({
   endTz: nullable(tz),
   allDay: z.boolean().optional(),
   ideaWeek: nullable(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)),
+  ideaPlace: nullable(z.string().trim().max(120)).describe("For an idea with no date: the town it belongs to"),
   locationName: nullable(z.string().max(300)),
   address: nullable(z.string().max(500)),
   confirmationCode: nullable(z.string().max(100)),
@@ -85,6 +86,7 @@ export const tripPatchSchema = z.object({
   homeCurrency: z.enum(CURRENCIES).optional(),
   destinations: z.string().trim().max(200).nullable().optional().transform((v) => (v === "" ? null : v)),
   passport: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/).nullable().optional(),
+  workWeekdays: z.boolean().optional(),
 });
 
 type ItemRow = typeof schema.items.$inferSelect;
@@ -102,6 +104,7 @@ export function toItem(r: ItemRow): Item {
     endTz: r.endTz,
     allDay: r.allDay,
     ideaWeek: r.ideaWeek,
+    ideaPlace: r.ideaPlace,
     locationName: r.locationName,
     address: r.address,
     confirmationCode: r.confirmationCode,
@@ -136,7 +139,7 @@ export function toExpense(r: ExpenseRow): Expense {
 }
 
 function toTrip(r: typeof schema.trips.$inferSelect): Trip {
-  return { id: r.id, name: r.name, startDate: r.startDate, endDate: r.endDate, homeCurrency: r.homeCurrency, destinations: r.destinations, passport: r.passport };
+  return { id: r.id, name: r.name, startDate: r.startDate, endDate: r.endDate, homeCurrency: r.homeCurrency, destinations: r.destinations, passport: r.passport, workWeekdays: r.workWeekdays };
 }
 
 /** The app holds one trip for now; create it on first use. */

@@ -23,6 +23,7 @@ function asPreview(input: ItemInput): Item {
     endTz: input.endTz ?? null,
     allDay: input.allDay ?? false,
     ideaWeek: input.ideaWeek ?? null,
+    ideaPlace: input.ideaPlace ?? null,
     locationName: input.locationName ?? null,
     address: input.address ?? null,
     confirmationCode: input.confirmationCode ?? null,

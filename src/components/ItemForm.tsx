@@ -11,10 +11,10 @@ import {
   type ItemStatus,
   type ItemType,
 } from "../../shared/items.js";
-import { addDays, datePart, timePart } from "../../shared/time.js";
-import { tripWeeks } from "../../shared/weeks.js";
-import { useBootstrap, useSaveItem } from "../lib/api.js";
-import { browserTz, fmtDate } from "../lib/format.js";
+import { datePart, timePart } from "../../shared/time.js";
+import { ANYWHERE, placeKey, tripPlaces } from "../../shared/places.js";
+import { useBootstrap, useItems, useSaveItem } from "../lib/api.js";
+import { browserTz } from "../lib/format.js";
 import { Button, Field, Input, Select, Textarea, TYPE_STYLE, cx } from "./ui.js";
 
 export type ItemDraft = Partial<Item> & { type?: ItemType };
@@ -89,7 +89,9 @@ export function ItemForm({
   const [confirmationCode, setConfirmationCode] = useState(initial.confirmationCode ?? "");
   const [bookingUrl, setBookingUrl] = useState(initial.bookingUrl ?? "");
   const [notes, setNotes] = useState(initial.notes ?? "");
-  const [ideaWeek, setIdeaWeek] = useState(initial.ideaWeek ?? "");
+  const { data: allItems } = useItems();
+  const places = useMemo(() => tripPlaces(allItems ?? []), [allItems]);
+  const [ideaPlace, setIdeaPlace] = useState<string | null>(initial.ideaPlace ?? null);
   const [bookedBy, setBookedBy] = useState(initial.bookedBy ?? "");
   const [bookingPlatform, setBookingPlatform] = useState(initial.bookingPlatform ?? "");
   const [bookingAccount, setBookingAccount] = useState(initial.bookingAccount ?? "");
@@ -125,7 +127,8 @@ export function ItemForm({
       status: !startLocal && status !== "cancelled" ? "idea" : status === "idea" && startLocal ? "planned" : status,
       title: title.trim(),
       allDay,
-      ideaWeek: startLocal ? null : ideaWeek || null,
+      ideaWeek: startLocal || ideaPlace ? null : (initial.ideaWeek ?? null),
+      ideaPlace: startLocal ? null : ideaPlace,
       bookedBy: bookedBy || null,
       bookingPlatform,
       bookingAccount,
@@ -223,14 +226,16 @@ export function ItemForm({
         </div>
         {!startDate && boot && (
           <div className="mt-3 flex flex-col gap-2">
-            <p className="text-xs text-ink-soft">No date? It goes in the ideas jar. Pick a week to file it under, or leave it for anytime.</p>
-            <Select value={ideaWeek} onChange={(e) => setIdeaWeek(e.target.value)}>
-              <option value="">Anytime</option>
-              {tripWeeks(boot.trip.startDate, boot.trip.endDate ?? addDays(boot.trip.startDate, 7 * 30)).map((w) => (
-                <option key={w.start} value={w.start}>
-                  Week {w.index} · {fmtDate(w.start, { day: "numeric", month: "short" })} – {fmtDate(w.end, { day: "numeric", month: "short" })}
+            <p className="text-xs text-ink-soft">No date? It goes in the ideas. Pick the place it's for.</p>
+            <Select value={ideaPlace ?? ""} onChange={(e) => setIdeaPlace(e.target.value || null)}>
+              <option value="">{initial.id ? "Work it out from the place" : "Pick a place"}</option>
+              {ideaPlace && ideaPlace !== ANYWHERE && !places.some((p) => p.key === placeKey(ideaPlace)) && <option value={ideaPlace}>{ideaPlace}</option>}
+              {places.map((p) => (
+                <option key={p.key} value={p.name}>
+                  {p.name}
                 </option>
               ))}
+              <option value={ANYWHERE}>Anywhere</option>
             </Select>
           </div>
         )}

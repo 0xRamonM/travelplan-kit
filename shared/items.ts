@@ -57,6 +57,7 @@ export const TYPE_META: Record<ItemType, TypeMeta> = {
     startLabel: "Check-in",
     endLabel: "Check-out",
     details: [
+      { key: "city", label: "Town or city", placeholder: "Queenstown" },
       { key: "checkInTime", label: "Check-in time", placeholder: "15:00" },
       { key: "checkOutTime", label: "Check-out time", placeholder: "11:00" },
       { key: "room", label: "Room" },
@@ -182,7 +183,10 @@ export type Item = {
   endTz: string | null;
   allDay: boolean;
   /** Ideas only: first day of the trip week it belongs to (YYYY-MM-DD) */
+  /** Older ideas were filed by week; new ones use ideaPlace */
   ideaWeek: string | null;
+  /** For unscheduled ideas: the town they belong to (shared/places.ts) */
+  ideaPlace: string | null;
   locationName: string | null;
   address: string | null;
   confirmationCode: string | null;
@@ -230,6 +234,8 @@ export type Trip = {
   homeCurrency: string;
   destinations: string | null;
   passport: string | null;
+  /** Working Monday to Friday while travelling: days are only free at the weekend */
+  workWeekdays: boolean;
 };
 
 export type InboxStatus = "processing" | "pending" | "done" | "failed" | "ignored" | "notice" | "archived";

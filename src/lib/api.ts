@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AppNotification, Checklist, Deadline, Expense, InboxEmail, Item, ItemInput, Me, Trip, User } from "../../shared/items.js";
+import type { PlaceIdeas, Suggestion } from "../../shared/places.js";
 import type { Rates } from "../../shared/budget.js";
 import type { PasskeyInfo } from "../../shared/auth.js";
 import { reportNetwork } from "./network.js";
@@ -151,6 +152,40 @@ export function useUndoResolved() {
       qc.setQueryData<InboxEmail[]>(["inbox"], (old) => old?.map((e) => (e.id === email.id ? email : e)));
       qc.invalidateQueries({ queryKey: ["checklists"] });
       qc.invalidateQueries({ queryKey: ["deadlines"] });
+    },
+  });
+}
+
+// ---- Ideas by place ----
+
+export type PlaceIdeasRow = PlaceIdeas & { key: string };
+type IdeasResponse = { naming: boolean; places: PlaceIdeasRow[] };
+
+export const useIdeas = () =>
+  useQuery({
+    queryKey: ["ideas"],
+    queryFn: () => api<IdeasResponse>("/ideas"),
+    staleTime: 0,
+    // Quick while something is being worked on in the background
+    refetchInterval: (q) => (q.state.data?.naming || q.state.data?.places.some((p) => p.status === "running") ? 4000 : false),
+  });
+
+export function useGenerateIdeas() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (key: string) => api("/ideas/generate", { method: "POST", body: json({ key }) }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["ideas"] }),
+  });
+}
+
+export function useDecideSuggestion() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ key, id, state }: { key: string; id: string; state: Suggestion["state"] }) =>
+      api<PlaceIdeasRow>(`/ideas/suggestions/${id}`, { method: "POST", body: json({ key, state }) }),
+    onSuccess: (row) => {
+      qc.setQueryData<IdeasResponse>(["ideas"], (old) => old && { ...old, places: old.places.map((p) => (p.key === row.key ? row : p)) });
+      qc.invalidateQueries({ queryKey: ["items"] });
     },
   });
 }

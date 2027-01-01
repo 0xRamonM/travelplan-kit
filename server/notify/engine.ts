@@ -12,6 +12,7 @@ import { entryNote, stepsFor } from "./entry.js";
 import { createNotification, listChecklists, listDeadlines, type NewNotification } from "./store.js";
 import { pushToUser } from "./push.js";
 import { backfillEmailDeadlines, rereadIgnored } from "../inbound/inbox.js";
+import { fillCities } from "../agent/cities.js";
 import { diaryHasDay, writeDownWaiting } from "../diary.js";
 
 const SEND_FROM_HOUR = 9;
@@ -339,6 +340,7 @@ export async function tick(now = new Date()) {
   }
 
   // Slow AI work goes last: if it runs into the time limit, the reminders are already out.
+  await fillCities().catch((err) => console.error("naming the towns of stays failed", err instanceof Error ? err.message : err));
   const reread = await rereadIgnored(3).catch((err) => {
     console.error("re-reading emails failed", err instanceof Error ? err.message : err);
     return 0;
