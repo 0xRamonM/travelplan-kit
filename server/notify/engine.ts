@@ -7,7 +7,8 @@ import { getTrip, listItems } from "../data.js";
 import { type Checklist, type Deadline, type Item, type NotifyCategory, type Trip } from "../../shared/items.js";
 import { addDays, nightsBetween, timePart } from "../../shared/time.js";
 import { countryForRoute, countryForTz } from "../../shared/weeks.js";
-import { entryNote, stepAction, stepsFor } from "./entry.js";
+import { deadlineAction, stepAction } from "../../shared/alerts.js";
+import { entryNote, stepsFor } from "./entry.js";
 import { createNotification, listChecklists, listDeadlines, type NewNotification } from "./store.js";
 import { pushToUser } from "./push.js";
 import { backfillEmailDeadlines, rereadIgnored } from "../inbound/inbox.js";
@@ -126,17 +127,18 @@ async function writeEntryNote(trip: Trip, travellers: number, today: string) {
 function deadlineCopy(d: Deadline, item: Item, due: string): { title: string; body: string } {
   const name = short(item.title, 40);
   const label = d.label ? ` ${d.label}.` : "";
+  const title = `${short(deadlineAction(d, name), 80)} by ${due}`;
   switch (d.kind) {
     case "free_cancellation":
-      return { title: `Keep or cancel ${name} by ${due}`, body: "After that, cancelling is no longer free." };
+      return { title, body: "After that, cancelling is no longer free." };
     case "payment_due":
-      return { title: `Pay for ${name} by ${due}`, body: `The payment is still open.${label}` };
+      return { title, body: `The payment is still open.${label}` };
     case "deposit_due":
-      return { title: `Pay the deposit for ${name} by ${due}`, body: d.label ? `${d.label}.` : "The deposit is still open." };
+      return { title, body: d.label ? `${d.label}.` : "The deposit is still open." };
     case "auto_charge":
       return { title: `Card charged ${due}: ${name}`, body: `Make sure the card has enough on it.${label}` };
     default:
-      return d.label ? { title: `${short(d.label, 60)} by ${due}`, body: `For ${name}.` } : { title: `Something is due ${due}: ${name}`, body: "Open it to see what's needed." };
+      return { title, body: d.label ? `For ${name}.` : "Open it to see what's needed." };
   }
 }
 

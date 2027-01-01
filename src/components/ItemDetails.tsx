@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Check, Copy, ExternalLink, MapPin, Pencil, Plus, Trash2, X } from "lucide-react";
+import { deadlineAction } from "../../shared/alerts.js";
 import { DEADLINE_KINDS, DEADLINE_META, TYPE_META, type DeadlineKind, type Item } from "../../shared/items.js";
 import { useBootstrap, useDeadlineActions, useDeadlines, useDeleteItem } from "../lib/api.js";
 import { durationText, fmtDate, fmtMoney, mapsLink, userName, webHref, whenText } from "../lib/format.js";
@@ -37,7 +38,7 @@ function NextDeadline({ itemId }: { itemId: string }) {
   return (
     <div className="flex items-center gap-2 rounded-2xl bg-coral-soft/60 px-3 py-1.5 text-sm font-semibold">
       <span>{DEADLINE_META[next.kind].emoji}</span>
-      {next.kind === "other" ? (next.label ?? "Deadline") : DEADLINE_META[next.kind].label} · {fmtDate(next.dueLocal)}
+      {deadlineAction(next)} · {fmtDate(next.dueLocal)}
     </div>
   );
 }
@@ -166,7 +167,7 @@ function ItemDeadlines({ item }: { item: Item }) {
           <div key={d.id} className="flex items-center gap-2 rounded-2xl bg-cream px-3 py-2 text-sm">
             <span>{DEADLINE_META[d.kind].emoji}</span>
             <span className={cx("min-w-0 flex-1", done && "text-ink-faint line-through")}>
-              <span className="font-semibold">{d.kind === "other" ? (d.label ?? "Deadline") : DEADLINE_META[d.kind].label}</span>
+              <span className="font-semibold">{deadlineAction(d)}</span>
               {d.kind !== "other" && d.label && <span className="text-ink-soft"> · {d.label}</span>}
               <span className="text-ink-soft"> · {fmtDate(d.dueLocal)}</span>
             </span>

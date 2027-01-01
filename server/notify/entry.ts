@@ -43,19 +43,6 @@ export const ENTRY_RULES: Record<string, { name: string; steps: Rule[] }> = {
   },
 };
 
-/** What to do, as a notification title. */
-const ACTIONS: Record<string, string> = {
-  nzeta: "Apply for your NZeTA for New Zealand",
-  nztd: "Fill in the New Zealand Traveller Declaration",
-  evisitor: "Apply for your Australia eVisitor visa (free)",
-  vjw: "Fill in Visit Japan Web before you land",
-  etravel: "Register on eTravel for the Philippines",
-};
-export function stepAction(country: string, step: ChecklistStep): string {
-  if (step.id === "check") return `Check what you need to enter ${country}`;
-  return ACTIONS[step.id] ?? (step.kind === "visa" ? `Apply for ${step.label} (${country})` : `Fill in the ${country} arrival card`);
-}
-
 /** Official foreign-ministry travel advice for a few passports; IATA's Travel Centre otherwise. */
 const ADVICE: Record<string, { label: string; url: string }> = {
   ES: { label: "Spanish Foreign Ministry", url: "https://www.exteriores.gob.es/es/ServiciosAlCiudadano/Paginas/Recomendaciones-de-viaje.aspx" },
