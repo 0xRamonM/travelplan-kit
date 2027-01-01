@@ -100,6 +100,7 @@ export function AlertsTab() {
   const online = useOnline();
   const [openItem, setOpenItem] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
+  const [showReminders, setShowReminders] = useState(false);
   const today = todayLocal();
   const byId = useMemo(() => new Map((items ?? []).map((i) => [i.id, i])), [items]);
 
@@ -220,8 +221,17 @@ export function AlertsTab() {
       </section>
 
       <section className="flex flex-col gap-3">
-        <h3 className="font-display text-lg font-semibold">Recent reminders</h3>
-        {!notifications?.length ? (
+        <h3>
+          <button
+            onClick={() => setShowReminders((v) => !v)}
+            aria-expanded={showReminders}
+            className="flex items-center gap-1 font-display text-lg font-semibold"
+          >
+            Recent reminders{notifications?.length ? ` (${Math.min(notifications.length, 20)})` : ""}
+            <ChevronDown size={18} className={cx("text-ink-soft transition", showReminders && "rotate-180")} />
+          </button>
+        </h3>
+        {!showReminders ? null : !notifications?.length ? (
           <Empty emoji="🔔" title="No reminders yet">
             They arrive around 9:00 your time, a few days before anything is due.
           </Empty>
