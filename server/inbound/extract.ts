@@ -100,6 +100,7 @@ Rules:
 - Flights: title "City → City (flight no.)", e.g. "Buenos Aires → Auckland (MU746)"; details from/to are the IATA codes only (e.g. EZE, AKL).
 - details keys by type:
 ${detailKeys}
+- locationName, address and city are those of the property or venue itself. Never use the booking company's own address from the small print (Booking.com in Amsterdam, Airbnb in San Francisco or Dublin, Expedia in Seattle, Agoda or Trip.com in Singapore). Leave address null if the property's isn't given. city is the town the property is in.
 - Copy codes, names, addresses and amounts exactly. Use null when a fact is not in the email; do not guess.
 - costAmount is the amount for that item. If one total covers several segments, put it on the first and say so in its notes.
 - A cancellation email: still return the affected item(s) and start notes with "CANCELLED:".
