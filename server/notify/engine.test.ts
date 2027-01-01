@@ -46,3 +46,19 @@ test("days are counted right across month ends", () => {
   assert.equal(nightsBetween("2026-11-29", "2026-12-02"), 3);
   assert.equal(nightsBetween("2026-12-29", "2027-01-01"), 3);
 });
+
+test("reminders say what to do, for what and by when", () => {
+  const hotel = { id: "h1", type: "hotel", status: "booked", title: "Harbour Hotel", bookedBy: "me", bookingPlatform: "Booking.com", confirmationCode: "SECRET1", details: {} } as unknown as Item;
+  const due = (kind: string, label: string | null = null, dueLocal = "2027-03-05T18:00") =>
+    _test.deadlineReminders([{ id: "d", itemId: "h1", kind, dueLocal, dueTz: null, label, status: "open" } as never], new Map([["h1", hotel]]), new Map([["me", "Alex"]]), "me", "2027-03-04")[0];
+  assert.equal(due("free_cancellation").title, "Keep or cancel Harbour Hotel by tomorrow, 18:00");
+  assert.equal(due("payment_due", "Bank transfer").body, "The payment is still open. Bank transfer. Booked on Booking.com with your account.");
+  assert.equal(due("deposit_due", null, "2027-03-07").title, "Pay the deposit for Harbour Hotel by Sun 7 Mar");
+  assert.equal(due("auto_charge").title, "Card charged tomorrow, 18:00: Harbour Hotel");
+  assert.equal(due("other", "Send passport copies").title, "Send passport copies by tomorrow, 18:00");
+  for (const k of ["free_cancellation", "payment_due", "auto_charge", "other"]) assert.ok(!JSON.stringify(due(k)).includes("SECRET1"));
+  assert.ok(run("2027-02-27")[0].title.startsWith("Apply for your NZeTA"));
+  assert.match(_test.checkinReminders([flight({ details: { from: "SCL" } })], "2027-02-28")[0].body, /tomorrow at 02:00 from SCL/);
+  const gap = _test.gapReminders([flight()], "2027-03-01", null, "2027-03-01")[0];
+  assert.match(gap.title, /^Book a place to stay in Auckland: /);
+});

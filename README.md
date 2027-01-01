@@ -104,7 +104,7 @@ Each traveller has their own account and their own passkey (Face ID, Touch ID or
 - **App lock:** the app asks for Face ID when it opens and after 2 minutes away. The server holds the same line: a session on an account with a passkey gets no data (HTTP 423) until a Face ID approval, and again 15 minutes after its last request.
 - **Offline:** the whole trip is kept on the device: calendar, ideas, budget, rates, alerts, checklists, the full text of booking emails, Pip's memory and the current chat, and Documents. It's encrypted with AES-256-GCM under a key only a Face ID approval gives back (the WebAuthn PRF extension: iOS 18+, recent Chrome and Safari). Unlocking needs no connection. Changing things, Pip and new emails do.
 - **Password:** the backup way in. It opens the trip, but not Documents, and nothing is kept on a device without Face ID.
-- **Notifications** say that something needs attention, never what, because they show on a locked screen.
+- **Notifications** say what to do and for which booking, never a confirmation code. To keep them off a locked screen, set the phone to hide previews until it is unlocked.
 - **New phone:** a passkey kept in Apple Passwords or Google Password Manager comes along with that account. **Settings → App lock** lists passkeys and removes one, which signs out every device using it.
 - Passkeys belong to the web address they were made on. Moving the app to another domain means setting up Face ID again, and starting Documents over.
 

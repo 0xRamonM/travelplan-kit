@@ -155,7 +155,7 @@ documentRoutes.post("/access", async (c) => {
   const approvers = await db.selectDistinct({ id: passkeys.userId }).from(passkeys).where(and(isNotNull(passkeys.vaultKey), ne(passkeys.id, passkeyId)));
   waitUntil(
     Promise.all(
-      approvers.map((u) => pushToUser(u.id, { title: "Travel Plan", body: "Someone is asking for access to Documents. Open the app to check.", url: "/#documents", tag: "documents-access" })),
+      approvers.map((u) => pushToUser(u.id, { title: "Approve access to Documents?", body: "Another device is asking to open your shared documents. Approve it only if it's one of yours.", url: "/#documents", tag: "documents-access" })),
     ),
   );
   return c.json({ ok: true });

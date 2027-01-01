@@ -56,7 +56,7 @@ export async function sentReminders(userId: string) {
   return {
     phonesWithNotificationsOn: pushConfigured() ? devices.length : 0,
     turnedOffInSettings: Object.entries(me?.notifyPrefs ?? {}).filter(([, on]) => on === false).map(([k]) => k),
-    note: "Lock-screen text never names the place or booking; title and body are what the app's Alerts tab shows.",
+    note: "Title and body are what the phone showed. Before January 2027 the phone only showed a generic line.",
     reminders: rows.map((r) => ({ sentAt: r.createdAt.toISOString(), kind: r.kind, title: r.title, body: r.body, reachedAPhone: !!r.pushedAt, seenInApp: !!r.readAt })),
   };
 }

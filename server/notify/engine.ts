@@ -4,10 +4,10 @@
 import { eq, gt, inArray } from "drizzle-orm";
 import { db, schema } from "../db.js";
 import { getTrip, listItems } from "../data.js";
-import { DEADLINE_META, type Checklist, type Deadline, type Item, type NotifyCategory, type Trip } from "../../shared/items.js";
+import { type Checklist, type Deadline, type Item, type NotifyCategory, type Trip } from "../../shared/items.js";
 import { addDays, nightsBetween, timePart } from "../../shared/time.js";
 import { countryForRoute, countryForTz } from "../../shared/weeks.js";
-import { entryNote, stepsFor } from "./entry.js";
+import { entryNote, stepAction, stepsFor } from "./entry.js";
 import { createNotification, listChecklists, listDeadlines, type NewNotification } from "./store.js";
 import { pushToUser } from "./push.js";
 import { backfillEmailDeadlines, rereadIgnored } from "../inbound/inbox.js";
@@ -47,6 +47,18 @@ const dayLabel = (date: string) => {
   return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 };
 const when = (days: number, date: string) => (days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days (${dayLabel(date)})`);
+/** "today", "tomorrow, 18:00" or "Tue 5 Jan": for "do this by …". */
+const by = (days: number, date: string, time: string | null) => {
+  const [y, m, d] = date.split("-").map(Number);
+  const weekday = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" });
+  return `${days === 0 ? "today" : days === 1 ? "tomorrow" : `${weekday} ${dayLabel(date)}`}${time ? `, ${time}` : ""}`;
+};
+/** "Booked on Booking.com with your account." so they know where to go. */
+const bookedOn = (item: Item, userId: string, users: Map<string, string>) => {
+  if (!item.bookingPlatform) return "";
+  const owner = item.bookedBy === userId ? "your" : item.bookedBy && users.has(item.bookedBy) ? `${users.get(item.bookedBy)}'s` : null;
+  return ` Booked on ${item.bookingPlatform}${owner ? ` with ${owner} account` : ""}.`;
+};
 const tzCity = (tz: string | null | undefined) => (tz ? tz.split("/").pop()!.replace(/_/g, " ") : "");
 
 // ---- Arrivals and checklists ----
@@ -111,7 +123,24 @@ async function writeEntryNote(trip: Trip, travellers: number, today: string) {
 
 // ---- Reminders ----
 
-function deadlineReminders(deadlines: Deadline[], items: Map<string, Item>, users: Map<string, string>, today: string): Reminder[] {
+function deadlineCopy(d: Deadline, item: Item, due: string): { title: string; body: string } {
+  const name = short(item.title, 40);
+  const label = d.label ? ` ${d.label}.` : "";
+  switch (d.kind) {
+    case "free_cancellation":
+      return { title: `Keep or cancel ${name} by ${due}`, body: "After that, cancelling is no longer free." };
+    case "payment_due":
+      return { title: `Pay for ${name} by ${due}`, body: `The payment is still open.${label}` };
+    case "deposit_due":
+      return { title: `Pay the deposit for ${name} by ${due}`, body: d.label ? `${d.label}.` : "The deposit is still open." };
+    case "auto_charge":
+      return { title: `Card charged ${due}: ${name}`, body: `Make sure the card has enough on it.${label}` };
+    default:
+      return d.label ? { title: `${short(d.label, 60)} by ${due}`, body: `For ${name}.` } : { title: `Something is due ${due}: ${name}`, body: "Open it to see what's needed." };
+  }
+}
+
+function deadlineReminders(deadlines: Deadline[], items: Map<string, Item>, users: Map<string, string>, userId: string, today: string): Reminder[] {
   const out: Reminder[] = [];
   for (const d of deadlines) {
     const item = items.get(d.itemId);
@@ -120,23 +149,13 @@ function deadlineReminders(deadlines: Deadline[], items: Map<string, Item>, user
     const days = nightsBetween(today, date);
     const stage = stageFor(days, [3, 1, 0]);
     if (stage == null) continue;
-    const time = timePart(d.dueLocal);
-    const what =
-      d.kind === "free_cancellation"
-        ? "Free cancellation ends"
-        : d.kind === "auto_charge"
-          ? "Card gets charged"
-          : d.kind === "other"
-            ? (d.label ?? "Deadline")
-            : DEADLINE_META[d.kind].label;
-    const owner = item.bookedBy && users.get(item.bookedBy);
-    const where = owner && item.bookingPlatform ? ` · ${owner}'s ${item.bookingPlatform}` : "";
+    const copy = deadlineCopy(d, item, by(days, date, timePart(d.dueLocal)));
     out.push({
       category: "deadlines",
       key: `deadline:${d.id}:${stage}`,
       kind: "deadlines",
-      title: short(item.title),
-      body: `${d.label && d.kind !== "free_cancellation" ? `${d.label}:` : what} ${when(days, date)}${time && days <= 1 ? ` at ${time}` : ""}.${where}`,
+      title: copy.title,
+      body: `${copy.body}${bookedOn(item, userId, users)}`,
       url: "/#inbox",
       itemId: item.id,
     });
@@ -154,8 +173,8 @@ function checkinReminders(items: Item[], today: string): Reminder[] {
       category: "checkin",
       key: `checkin:${it.id}:${it.startLocal}`,
       kind: "checkin",
-      title: `Check in: ${short(it.title, 40)}`,
-      body: `Departs tomorrow${time ? ` at ${time}` : ""}. Online check-in should be open.`,
+      title: `Check in for ${short(it.title, 50)}`,
+      body: `It leaves tomorrow${time ? ` at ${time}` : ""}${it.details.from ? ` from ${it.details.from}` : ""}. Online check-in${it.details.airline ? ` with ${it.details.airline}` : ""} should be open now.`,
       url: "/#calendar",
       itemId: it.id,
     });
@@ -217,14 +236,16 @@ function gapReminders(items: Item[], tripStart: string, tripEnd: string | null, 
     const stage = stageFor(nightsBetween(today, first), [7, 1]);
     if (stage == null) return [];
     const place = placeOn(items, first);
+    const ahead = nightsBetween(today, first);
+    const start = ahead === 0 ? "tonight" : ahead === 1 ? "tomorrow" : `in ${ahead} days`;
     const range = g.length === 1 ? dayLabel(first) : `${dayLabel(first)}–${dayLabel(addDays(g[g.length - 1], 1))}`;
     return [
       {
         category: "gaps" as const,
         key: `gap:${first}:${stage}`,
         kind: "gaps" as const,
-        title: "No place to stay yet",
-        body: `${place ? `${place}, ` : ""}${range} (${g.length} night${g.length === 1 ? "" : "s"}).`,
+        title: `Book a place to stay${place ? ` in ${place}` : ""}: ${range}`,
+        body: `Nothing is booked for ${g.length === 1 ? "this night" : `these ${g.length} nights`}, starting ${start}.`,
         url: "/#calendar",
       },
     ];
@@ -253,15 +274,15 @@ function entryReminders(checklists: Checklist[], items: Map<string, Item>, userI
       const fly = `You fly ${when(days, departDate)}${time && days <= 1 ? ` at ${time}` : ""}.`;
       const body =
         s.kind === "arrival"
-          ? `${fly} You can fill it in now.`
+          ? `${fly} The form is open now.`
           : s.id === "check"
             ? `${fly} Make sure you have what you need to enter.`
-            : `${fly} ${days <= 7 ? "You can't board without it. Apply now, approval can take days, and tick it off once you have it." : "Apply now and tick it off once you have it."}`;
+            : `${days <= 7 ? "You can't board without it. " : ""}${fly} Approval can take days. Tick it off once you have it.`;
       out.push({
         category: "entry",
         key: `entry:${c.id}:${c.arrivalLocal}:${s.id}:${stage}`,
         kind: "entry",
-        title: `${c.country}: ${s.label}`,
+        title: stepAction(c.country, s),
         body,
         url: "/#inbox",
         itemId: c.itemId,
@@ -272,26 +293,16 @@ function entryReminders(checklists: Checklist[], items: Map<string, Item>, userI
   return out;
 }
 
-// Notifications show on a locked screen, so they never name a place, a booking or a date.
-// The details are in the app, behind Face ID.
-const PUSH_TEXT: Record<NotifyCategory, string> = {
-  deadlines: "A booking deadline is coming up. Open the app to see it.",
-  checkin: "Check-in is open for something tomorrow. Open the app to see it.",
-  gaps: "There are nights with no place to stay yet. Open the app to see them.",
-  entry: "There's an entry requirement to take care of. Open the app to see it.",
-  diary: "How was today? A photo and a few words are enough.",
-};
-
-const URGENT_ENTRY_TEXT = "Urgent: something you need to board your next flight isn't ticked off. Open the app now.";
-
 /** One quiet evening nudge, only for a day of the trip that nobody has added to. */
-async function remindDiary(u: { id: string; notifyPrefs: Record<string, boolean> | null }, trip: Trip, local: { date: string; hour: number }) {
+async function remindDiary(u: { id: string; notifyPrefs: Record<string, boolean> | null }, trip: Trip, items: Item[], local: { date: string; hour: number }) {
   if (local.hour < DIARY_FROM_HOUR || local.hour >= DIARY_UNTIL_HOUR || u.notifyPrefs?.diary === false) return false;
   if (local.date < trip.startDate || (trip.endDate && local.date > trip.endDate)) return false;
   if (await diaryHasDay(local.date)) return false;
-  const row = await createNotification(u.id, { key: `diary:${local.date}`, kind: "diary", title: "Diary", body: PUSH_TEXT.diary, url: "/#diary" });
+  const place = placeOn(items, local.date);
+  const copy = { title: `How was today${place ? ` in ${place}` : ""}?`, body: "Nobody has added to today's diary page yet. A photo and a few words are enough." };
+  const row = await createNotification(u.id, { key: `diary:${local.date}`, kind: "diary", ...copy, url: "/#diary" });
   if (!row) return false;
-  await pushToUser(u.id, { title: "Travel Plan", body: PUSH_TEXT.diary, url: "/#diary", tag: row.key }, row.id);
+  await pushToUser(u.id, { ...copy, url: "/#diary", tag: row.key }, row.id);
   return true;
 }
 
@@ -308,10 +319,10 @@ export async function tick(now = new Date()) {
 
   for (const u of users) {
     const local = localParts(now, u.tz || FALLBACK_TZ);
-    if (await remindDiary(u, trip, local)) log.push(`${u.name}: diary`);
+    if (await remindDiary(u, trip, items, local)) log.push(`${u.name}: diary`);
     if (local.hour < SEND_FROM_HOUR || local.hour >= SEND_UNTIL_HOUR) continue;
     const reminders = [
-      ...deadlineReminders(deadlines, byId, names, local.date),
+      ...deadlineReminders(deadlines, byId, names, u.id, local.date),
       ...checkinReminders(items, local.date),
       ...gapReminders(items, trip.startDate, trip.endDate, local.date),
       ...entryReminders(checklists, byId, u.id, local),
@@ -320,7 +331,7 @@ export async function tick(now = new Date()) {
     for (const r of reminders) {
       const row = await createNotification(u.id, r);
       if (!row) continue;
-      const sent = await pushToUser(u.id, { title: "Travel Plan", body: r.urgent ? URGENT_ENTRY_TEXT : PUSH_TEXT[r.category], url: r.url, tag: r.key }, row.id, r.urgent ? "high" : "normal");
+      const sent = await pushToUser(u.id, { title: r.title, body: r.body, url: r.url, tag: r.key }, row.id, r.urgent ? "high" : "normal");
       log.push(`${u.name}: ${r.key}${sent ? "" : " (no device)"}`);
     }
   }
