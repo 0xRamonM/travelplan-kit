@@ -1,11 +1,11 @@
 import { useMemo, useRef, useState } from "react";
-import { Camera, CloudUpload, LayoutGrid, Mic, Pencil, Plus, Rows3 } from "lucide-react";
+import { Camera, ChevronLeft, ChevronRight, CloudUpload, LayoutGrid, Mic, Pencil, Plus, Rows3 } from "lucide-react";
 import type { DiaryMedia } from "../../shared/diary.js";
 import type { User } from "../../shared/items.js";
 import { addDays, nightsBetween } from "../../shared/time.js";
 import { useBootstrap, useItems } from "../lib/api.js";
 import { tryAgain, useDiary, type Diary } from "../lib/diary.js";
-import { diaryToday, pagesOf, placeOn, stretches, type DiaryDay } from "../lib/diaryDays.js";
+import { diaryToday, pagesOf, placeOn, stretches, wallMonths, type DiaryDay } from "../lib/diaryDays.js";
 import { fmtDate } from "../lib/format.js";
 import { useOnline } from "../lib/network.js";
 import { canRecord } from "../lib/recorder.js";
@@ -120,7 +120,7 @@ function TodayCard({ name, hour, onRecord, onPhotos, onWrite }: { name: string; 
   return (
     <section className="flex flex-col gap-4 rounded-[28px] bg-coral-soft p-5">
       <h3 className="font-display text-2xl leading-tight font-semibold">
-        {hour >= 17 || hour < 4 ? "How was today" : "How's today going"}, {name}?
+        {hour >= 17 ? "How was today" : "How's today going"}, {name}?
       </h3>
       <div className="flex gap-2.5">
         {canRecord() && (
@@ -151,75 +151,85 @@ function TodayCard({ name, hour, onRecord, onPhotos, onWrite }: { name: string; 
   );
 }
 
-/** The trip as a wall of photos, a month at a time. Gaps can be filled in. */
-function Wall({ pages, tripStart, tripEnd, today, users, onDay }: { pages: Map<string, DiaryDay>; tripStart: string; tripEnd: string | null; today: string; users: User[]; onDay: (day: string, filled: boolean) => void }) {
-  const first = [...pages.keys(), tripStart, today].sort()[0];
-  const last = [...pages.keys(), today, tripStart].sort().at(-1)!;
-  const months: string[] = [];
-  for (let m = last.slice(0, 7); m >= first.slice(0, 7); m = addDays(`${m}-01`, -1).slice(0, 7)) months.push(m);
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/** The trip as a wall of photos, one month at a time. Gaps can be filled in. */
+function Wall({ month, onMonth, pages, tripStart, tripEnd, plansEnd, today, users, onDay }: { month: string; onMonth: (month: string) => void; pages: Map<string, DiaryDay>; tripStart: string; tripEnd: string | null; plansEnd: string | null; today: string; users: User[]; onDay: (day: string, filled: boolean) => void }) {
+  const { first, last } = wallMonths([...pages.keys()], tripStart, tripEnd ?? plansEnd, today);
+  const m = month < first ? first : month > last ? last : month;
+  const start = `${m}-01`;
+  const days: string[] = [];
+  for (let d = start; d.startsWith(m); d = addDays(d, 1)) days.push(d);
+  const lead = (new Date(`${start}T00:00:00Z`).getUTCDay() + 6) % 7;
+  const arrow = "grid h-11 w-11 shrink-0 place-items-center rounded-full bg-card text-ink shadow-soft transition hover:bg-cream active:scale-95 disabled:opacity-30 disabled:shadow-none";
   return (
-    <div className="flex flex-col gap-8">
-      {months.map((m) => {
-        const start = `${m}-01`;
-        const days: string[] = [];
-        for (let d = start; d.startsWith(m); d = addDays(d, 1)) days.push(d);
-        const lead = (new Date(`${start}T00:00:00Z`).getUTCDay() + 6) % 7;
-        return (
-          <section key={m}>
-            <h3 className="mb-3 font-display text-xl font-semibold">{fmtDate(start, { month: "long", year: "numeric" })}</h3>
-            <div className="grid grid-cols-7 gap-1 sm:gap-2">
-              {Array.from({ length: lead }, (_, i) => (
-                <span key={`lead-${i}`} />
-              ))}
-              {days.map((d) => {
-                const page = pages.get(d);
-                const open = d <= today;
-                const inTrip = d >= tripStart && (!tripEnd || d <= tripEnd);
-                const label = fmtDate(d, { weekday: "long", day: "numeric", month: "long" });
-                const n = Number(d.slice(8));
-                if (page?.photos.length)
-                  return (
-                    <button key={d} onClick={() => onDay(d, true)} aria-label={label} className="relative aspect-square overflow-hidden rounded-lg sm:rounded-2xl">
-                      <Photo photo={page.photos[0]} small className="h-full w-full" />
-                      <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#17131a]/70 to-transparent px-1.5 pt-4 pb-0.5 text-left font-display text-[13px] font-semibold text-white sm:px-2.5 sm:pb-1.5 sm:text-base">{n}</span>
-                    </button>
-                  );
-                if (page) {
-                  const who = users.filter((u) => page.voices.some((v) => v.userId === u.id) || page.notes.some((x) => x.userId === u.id));
-                  return (
-                    <button key={d} onClick={() => onDay(d, true)} aria-label={label} className="relative flex aspect-square flex-col justify-center gap-[3px] rounded-lg bg-card px-1.5 pb-3 shadow-soft sm:gap-1.5 sm:rounded-2xl sm:px-3">
-                      {/* Lines of writing in each person's colour */}
-                      {[88, 64, 76].map((w, i) => (
-                        <span key={i} className="h-[3px] rounded-full sm:h-1.5" style={{ width: `${w}%`, background: who[i % who.length]?.color }} />
-                      ))}
-                      <span className="absolute bottom-0.5 left-1.5 font-display text-[13px] font-semibold text-ink-soft sm:bottom-1.5 sm:left-2.5 sm:text-base">{n}</span>
-                    </button>
-                  );
-                }
-                return open ? (
-                  <button
-                    key={d}
-                    onClick={() => onDay(d, false)}
-                    aria-label={`Add ${label}`}
-                    className={cx(
-                      "grid aspect-square place-items-center rounded-lg font-display text-[15px] font-semibold text-ink-soft transition hover:border-coral hover:text-ink sm:rounded-2xl sm:text-lg",
-                      inTrip && "border-2 border-dashed border-ink-faint/50",
-                      d === today && "border-2 border-solid border-coral text-ink",
-                    )}
-                  >
-                    {n}
-                  </button>
-                ) : (
-                  <span key={d} className="grid aspect-square place-items-center font-display text-[15px] text-ink-faint sm:text-lg">
-                    {n}
-                  </span>
-                );
-              })}
-            </div>
-          </section>
-        );
-      })}
-    </div>
+    <section className="-mx-2 sm:mx-0">
+      <div className="mb-4 flex items-center justify-between gap-3 px-2 sm:px-0">
+        <button onClick={() => onMonth(addDays(start, -1).slice(0, 7))} disabled={m <= first} aria-label="Previous month" className={arrow}>
+          <ChevronLeft size={22} />
+        </button>
+        <h3 aria-live="polite" className="text-center font-display text-2xl font-semibold">
+          {fmtDate(start, { month: "long", year: "numeric" })}
+        </h3>
+        <button onClick={() => onMonth(addDays(days.at(-1)!, 1).slice(0, 7))} disabled={m >= last} aria-label="Next month" className={arrow}>
+          <ChevronRight size={22} />
+        </button>
+      </div>
+      <div className="mb-1.5 grid grid-cols-7 gap-1 text-center text-xs font-bold text-ink-faint sm:gap-2" aria-hidden>
+        {WEEKDAYS.map((w) => (
+          <span key={w}>{w}</span>
+        ))}
+      </div>
+      <div className="grid grid-cols-7 gap-1 sm:gap-2">
+        {Array.from({ length: lead }, (_, i) => (
+          <span key={`lead-${i}`} />
+        ))}
+        {days.map((d) => {
+          const page = pages.get(d);
+          const open = d <= today;
+          const inTrip = d >= tripStart && (!tripEnd || d <= tripEnd);
+          const label = fmtDate(d, { weekday: "long", day: "numeric", month: "long" });
+          const n = Number(d.slice(8));
+          if (page?.photos.length)
+            return (
+              <button key={d} onClick={() => onDay(d, true)} aria-label={label} className="relative aspect-[3/4] sm:aspect-square overflow-hidden rounded-lg sm:rounded-2xl">
+                <Photo photo={page.photos[0]} small className="h-full w-full" />
+                <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#17131a]/70 to-transparent px-1.5 pt-4 pb-0.5 text-left font-display text-[13px] font-semibold text-white sm:px-2.5 sm:pb-1.5 sm:text-base">{n}</span>
+              </button>
+            );
+          if (page) {
+            const who = users.filter((u) => page.voices.some((v) => v.userId === u.id) || page.notes.some((x) => x.userId === u.id));
+            return (
+              <button key={d} onClick={() => onDay(d, true)} aria-label={label} className="relative flex aspect-[3/4] sm:aspect-square flex-col justify-center gap-[3px] rounded-lg bg-card px-1.5 pb-3 shadow-soft sm:gap-1.5 sm:rounded-2xl sm:px-3">
+                {/* Lines of writing in each person's colour */}
+                {[88, 64, 76].map((w, i) => (
+                  <span key={i} className="h-[3px] rounded-full sm:h-1.5" style={{ width: `${w}%`, background: who[i % who.length]?.color }} />
+                ))}
+                <span className="absolute bottom-0.5 left-1.5 font-display text-[13px] font-semibold text-ink-soft sm:bottom-1.5 sm:left-2.5 sm:text-base">{n}</span>
+              </button>
+            );
+          }
+          return open ? (
+            <button
+              key={d}
+              onClick={() => onDay(d, false)}
+              aria-label={`Add ${label}`}
+              className={cx(
+                "grid aspect-[3/4] sm:aspect-square place-items-center rounded-lg font-display text-[15px] font-semibold text-ink-soft transition hover:border-coral hover:text-ink sm:rounded-2xl sm:text-lg",
+                inTrip && "border-2 border-dashed border-ink-faint/50",
+                d === today && "border-2 border-solid border-coral text-ink",
+              )}
+            >
+              {n}
+            </button>
+          ) : (
+            <span key={d} className="grid aspect-[3/4] sm:aspect-square place-items-center font-display text-[15px] text-ink-faint sm:text-lg">
+              {n}
+            </span>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
@@ -232,9 +242,12 @@ export function DiaryPage() {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [viewing, setViewing] = useState<{ photos: DiaryMedia[]; i: number } | null>(null);
   const today = diaryToday();
+  const [month, setMonth] = useState(() => diaryToday().slice(0, 7));
   const pages = useMemo(() => pagesOf(diary.media, diary.notes), [diary.media, diary.notes]);
   if (!boot) return null;
   const { trip, users, me } = boot;
+  // An open-ended trip reaches as far as what's on the calendar.
+  const plansEnd = (items ?? []).flatMap((i) => (i.status !== "cancelled" && (i.endLocal ?? i.startLocal)?.slice(0, 10)) || []).sort().at(-1) ?? null;
 
   const edit = (day: string, start: EditorStart = null, notice: string | null = null) => setEditing({ day, start, notice });
   const list = stretches(pages, trip.startDate, trip.endDate, today);
@@ -282,7 +295,7 @@ export function DiaryPage() {
       )}
 
       {view === "wall" ? (
-        <Wall pages={pages} tripStart={trip.startDate} tripEnd={trip.endDate} today={today} users={users} onDay={openDay} />
+        <Wall month={month} onMonth={setMonth} pages={pages} tripStart={trip.startDate} tripEnd={trip.endDate} plansEnd={plansEnd} today={today} users={users} onDay={openDay} />
       ) : (
         <div className="flex flex-col gap-5">
           {!mineToday && diary.loaded && (

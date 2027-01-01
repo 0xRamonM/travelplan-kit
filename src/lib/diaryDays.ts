@@ -4,12 +4,15 @@ import type { Item } from "../../shared/items.js";
 import { addDays } from "../../shared/time.js";
 import { guessTz, tzCity } from "./format.js";
 
-const LATE_HOURS = 4;
-
-/** The day it still feels like: at one in the morning, "today" is the evening you just had. */
+/** Today by the phone's own calendar: one minute past midnight is the new day. Yesterday can still be filled in. */
 export function diaryToday(now = new Date()): string {
-  const d = new Date(now.getTime() - LATE_HOURS * 3600_000);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+/** The months the wall can show: from the first page or the trip's start to the trip's end, always including this one. */
+export function wallMonths(days: string[], tripStart: string, tripEnd: string | null, today: string): { first: string; last: string } {
+  const all = [...days, tripStart, today, ...(tripEnd ? [tripEnd] : [])].map((d) => d.slice(0, 7)).sort();
+  return { first: all[0], last: all.at(-1)! };
 }
 
 /** Where we slept that night, or else the city of the last thing on the calendar. */
